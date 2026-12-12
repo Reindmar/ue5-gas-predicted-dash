@@ -1,0 +1,18 @@
+# Whitelist: nothing is tracked unless it is listed below.
+/*
+!/.gitignore
+!/README.md
+!/OnlineThirdPerson.uproject
+!/Config/
+!/Source/
+!/Plugins/
+!/Tools/
+
+# Only the project's own assets are tracked; template and store assets stay local.
+!/Content/
+/Content/*
+!/Content/NetDemo/
+
+# Build output inside tracked folders.
+Binaries/
+Intermediate/
