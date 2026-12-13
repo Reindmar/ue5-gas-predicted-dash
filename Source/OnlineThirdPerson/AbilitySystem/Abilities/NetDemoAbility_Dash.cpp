@@ -48,7 +48,8 @@ void UNetDemoAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 
 void UNetDemoAbility_Dash::OnDashFinished()
 {
-	// Client and server each run their own timer. The client also reports the end to the server (reliable ServerEndAbility),
-	// and the server obeys it even if its own dash has not finished yet.
+	// Each side ends when its own copy of the source has run its full time; the server's copy advances only while the
+	// client's moves arrive. The client also reports the end (reliable ServerEndAbility), and the server obeys that
+	// report even when its own copy has not finished, or after a lost activation has not even moved the character yet.
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }

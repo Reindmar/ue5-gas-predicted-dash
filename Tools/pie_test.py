@@ -395,6 +395,13 @@ def check_exhaustion(report):
     walked = distance_2d(start, on_server.get_actor_location())
     report.check("exhaustion: the character only walks although sprint is held", 420.0 < walked < 560.0, "moved %.0f cm in 1 s" % walked)
 
+    # Letting go of sprint and pressing it again while still exhausted must end the same way as holding it through.
+    release(first, "LeftShift")
+    yield from wait_seconds(0.2)
+    press(first, "LeftShift")
+    report.check("exhaustion: pressing sprint again does not get around it", has_tag(on_server, "State.Exhausted")
+                 and not has_tag(on_server, "State.Sprinting"))
+
     yield from wait_until(lambda: not has_tag(on_server, "State.Exhausted"), 4.0, "exhaustion to end")
     yield from wait_seconds(0.5)
     report.check("exhaustion: sprint resumes by itself when it ends", has_tag(on_server, "State.Sprinting"))

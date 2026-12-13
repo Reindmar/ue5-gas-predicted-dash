@@ -8,6 +8,9 @@
  * Starts on the owning client at once (prediction) and on the server when the activation request arrives; the request
  * carries the direction the client chose. Other clients do not run the ability: they receive the replicated root motion task.
  * This is the stock way to build a movement ability with GAS, and the one whose behaviour on a bad network the project measures.
+ * If the packet with the activation request is lost, the request is resent only after the loss is noticed, about one round
+ * trip later. By then the client's dash is over and its "ended" request waits right behind: the server starts the dash and
+ * ends it in the same frame, takes the cost and the cooldown, moves nothing, and corrects the client back to where the dash began.
  */
 UCLASS(Abstract)
 class UNetDemoAbility_Dash : public UNetDemoGameplayAbility

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayTagContainer.h"
 #include "NetDemoCharacterMovementComponent.generated.h"
 
 class UAbilitySystemComponent;
@@ -30,7 +31,7 @@ public:
 	/** True while the sprint request of the current move is granted by this machine's tags. */
 	bool IsSprinting() const;
 
-	/** True while a state tag (dead, stunned) forbids moving and jumping. */
+	/** True while the ability system has one of MovementBlockedTags. */
 	bool IsMovementBlocked() const;
 
 	virtual float GetMaxSpeed() const override;
@@ -47,8 +48,16 @@ private:
 	UAbilitySystemComponent* GetAbilitySystem() const;
 
 	/** Ground speed while sprinting, as a multiple of the MoveSpeed attribute. */
-	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Sprint", meta = (ClampMin = "1.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.6f;
+
+	/** While the owner's ability system has any of these tags the character cannot move or jump. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities")
+	FGameplayTagContainer MovementBlockedTags;
+
+	/** While the owner's ability system has any of these tags a sprint request is not granted. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities")
+	FGameplayTagContainer SprintBlockedTags;
 
 	/** The sprint request of the move being simulated: player input on the owning client, the move's flag on the server. */
 	uint8 bWantsToSprint : 1 = false;

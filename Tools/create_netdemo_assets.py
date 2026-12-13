@@ -187,6 +187,7 @@ EFFECT_FOLDER = ROOT + "/Effects"
 # cancels: active abilities with these tags are cancelled when the effect is applied.  single: re-applying refreshes
 # the one active copy instead of adding another.
 EFFECTS = {
+    # Attributes start at zero in code. A maximum goes before the value it limits: the value is clamped to it.
     "GE_Character_InitialAttributes": dict(
         duration="instant",
         modifiers=[("MaxHealth", "Override", 100.0), ("Health", "Override", 100.0),
@@ -300,8 +301,9 @@ ABILITIES = {
         parent=unreal.NetDemoAbility_Dash, tags=["Ability.Action.Dash"], blocked_by=ACTION_BLOCKERS,
         cost="GE_Dash_Cost", cooldown="GE_Dash_Cooldown",
         properties=dict(distance=600.0, duration=0.25, speed_limit_on_finish=500.0)),
-    "GA_Sprint": dict(
-        parent=unreal.NetDemoAbility_Sprint, tags=["Ability.Action.Sprint"], blocked_by=ACTION_BLOCKERS + ["State.Exhausted"]),
+    # Nothing blocks the sprint ability: it only holds the request, and the movement component grants or refuses it
+    # (SPRINT_BLOCKERS below). Pressing the key while exhausted therefore works like holding it through exhaustion.
+    "GA_Sprint": dict(parent=unreal.NetDemoAbility_Sprint, tags=["Ability.Action.Sprint"]),
     "GA_Exhaustion": dict(
         parent=unreal.NetDemoAbility_SelfEffects, tags=["Ability.Passive.Exhaustion"], trigger="Event.Stamina.Depleted",
         properties=dict(effects_to_apply=["GE_Stamina_Exhausted"])),
@@ -340,11 +342,13 @@ def create_abilities(effect_classes):
         trigger = definition.get("trigger")
         defaults.set_editor_property("ability_triggers", [] if not trigger else [
             struct_from_text(unreal.AbilityTriggerData, '(TriggerTag=(TagName="%s"),TriggerSource=GameplayEvent)' % trigger)])
-        # Gameplay events are raised on the server, so an ability they start has no business on a client.
-        # Everything else keeps the policy of its C++ class.
-        class_policy = unreal.get_default_object(definition["parent"]).get_editor_property("net_execution_policy")
-        defaults.set_editor_property("net_execution_policy",
-                                     unreal.GameplayAbilityNetExecutionPolicy.SERVER_ONLY if trigger else class_policy)
+        # Gameplay events are raised on the server, so an ability they start runs there only and ignores any client
+        # that asks for it. Everything else keeps the policies of its C++ class.
+        class_defaults = unreal.get_default_object(definition["parent"])
+        defaults.set_editor_property("net_execution_policy", unreal.GameplayAbilityNetExecutionPolicy.SERVER_ONLY if trigger
+                                     else class_defaults.get_editor_property("net_execution_policy"))
+        defaults.set_editor_property("net_security_policy", unreal.GameplayAbilityNetSecurityPolicy.SERVER_ONLY if trigger
+                                     else class_defaults.get_editor_property("net_security_policy"))
 
         for property_name, value in definition.get("properties", {}).items():
             defaults.set_editor_property(property_name, resolve(value))
@@ -378,6 +382,11 @@ def create_ability_set(ability_classes, effect_classes):
 CHARACTER_MESH = "/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple"
 CHARACTER_ANIM_BLUEPRINT = "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"
 
+# Movement settings of the character: tags that stop it, tags that refuse sprinting, sprint speed as a multiple of MoveSpeed.
+MOVEMENT_BLOCKERS = ["State.Dead", "State.Stunned"]
+SPRINT_BLOCKERS = ["State.Exhausted"]
+SPRINT_SPEED_MULTIPLIER = 1.6
+
 
 def create_character(actions, mapping_context, input_config, ability_set):
     blueprint = load_or_create_blueprint("BP_NetDemoCharacter", ROOT + "/Characters", unreal.NetDemoCharacter)
@@ -388,6 +397,11 @@ def create_character(actions, mapping_context, input_config, ability_set):
     mesh.set_editor_property("anim_class", unreal.load_asset(CHARACTER_ANIM_BLUEPRINT).generated_class())
     mesh.set_editor_property("relative_location", unreal.Vector(0.0, 0.0, -89.0))
     mesh.set_editor_property("relative_rotation", unreal.Rotator(pitch=0.0, yaw=-90.0, roll=0.0))
+
+    movement = defaults.get_editor_property("character_movement")
+    movement.set_editor_property("movement_blocked_tags", tags(MOVEMENT_BLOCKERS))
+    movement.set_editor_property("sprint_blocked_tags", tags(SPRINT_BLOCKERS))
+    movement.set_editor_property("sprint_speed_multiplier", SPRINT_SPEED_MULTIPLIER)
 
     defaults.set_editor_property("input_mapping", mapping_context)
     defaults.set_editor_property("move_action", actions["IA_Move"])

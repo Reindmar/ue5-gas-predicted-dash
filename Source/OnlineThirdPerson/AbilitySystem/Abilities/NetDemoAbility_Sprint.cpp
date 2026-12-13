@@ -23,7 +23,7 @@ void UNetDemoAbility_Sprint::InputReleased(const FGameplayAbilitySpecHandle Hand
 void UNetDemoAbility_Sprint::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
-	// Also reached when an effect cancels the ability, so the request is always withdrawn.
+	// Every way the ability can end on this client passes here, so the request is always withdrawn.
 	SetSprintInput(ActorInfo, false);
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);

@@ -70,14 +70,13 @@ bool UNetDemoCharacterMovementComponent::IsSprinting() const
 	}
 
 	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystem();
-	return !AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(NetDemoTags::State_Exhausted);
+	return !AbilitySystem || !AbilitySystem->HasAnyMatchingGameplayTags(SprintBlockedTags);
 }
 
 bool UNetDemoCharacterMovementComponent::IsMovementBlocked() const
 {
 	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystem();
-	return AbilitySystem
-		&& (AbilitySystem->HasMatchingGameplayTag(NetDemoTags::State_Dead) || AbilitySystem->HasMatchingGameplayTag(NetDemoTags::State_Stunned));
+	return AbilitySystem && AbilitySystem->HasAnyMatchingGameplayTags(MovementBlockedTags);
 }
 
 float UNetDemoCharacterMovementComponent::GetMaxSpeed() const

@@ -10,6 +10,7 @@
  * the result by replication and re-apply their own predicted modifiers on top of it.
  * Created as a subobject of ANetDemoCharacter; the ability system component picks it up by itself.
  * Every attribute starts at zero: the numbers live in the start-up effect of the ability set, not in code.
+ * That effect must set a maximum before the value it limits: a value set first would be clamped to the still-zero maximum.
  */
 UCLASS()
 class UNetDemoAttributeSet : public UAttributeSet
