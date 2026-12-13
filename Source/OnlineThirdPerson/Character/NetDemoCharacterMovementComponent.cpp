@@ -57,6 +57,9 @@ public:
 	}
 };
 
+UNetDemoCharacterMovementComponent::FOnRootMotionActiveChanged UNetDemoCharacterMovementComponent::OnRootMotionActiveChanged;
+UNetDemoCharacterMovementComponent::FOnPositionCorrected UNetDemoCharacterMovementComponent::OnPositionCorrected;
+
 void UNetDemoCharacterMovementComponent::SetSprintInput(bool bNewWantsToSprint)
 {
 	bWantsToSprint = bNewWantsToSprint;
@@ -121,14 +124,49 @@ bool UNetDemoCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 	const bool bRealWantsToSprint = bWantsToSprint;
 	const bool bResult = Super::ClientUpdatePositionAfterServerUpdate();
 	bWantsToSprint = bRealWantsToSprint;
+
+	if (bCorrectionPending)
+	{
+		bCorrectionPending = false;
+		OnPositionCorrected.Broadcast(*this, FVector::Dist(LocationBeforeCorrection, UpdatedComponent->GetComponentLocation()));
+	}
 	return bResult;
+}
+
+void UNetDemoCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp,
+	FVector NewLocation, FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase,
+	bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection)
+{
+	// The engine calls this before it moves the character to the server's position. The place it stood in is kept
+	// until the replay (ClientUpdatePositionAfterServerUpdate) shows where the correction really leaves it.
+	if (!bCorrectionPending)
+	{
+		bCorrectionPending = true;
+		LocationBeforeCorrection = UpdatedComponent->GetComponentLocation();
+	}
+
+	Super::OnClientCorrectionReceived(ClientData, TimeStamp, NewLocation, NewVelocity, NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase,
+		bBaseRelativePosition, ServerMovementMode, ServerGravityDirection);
 }
 
 void UNetDemoCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity)
 {
 	Super::OnMovementUpdated(DeltaSeconds, OldLocation, OldVelocity);
 
-	if (!CharacterOwner || !CharacterOwner->HasAuthority())
+	if (!CharacterOwner)
+	{
+		return;
+	}
+
+	// A replay after a correction runs old moves again; a Root Motion Source inside them is not a new start.
+	const bool bRootMotionActive = CurrentRootMotion.HasActiveRootMotionSources();
+	if (!CharacterOwner->bClientUpdating && bRootMotionActive != bRootMotionReported)
+	{
+		bRootMotionReported = bRootMotionActive;
+		OnRootMotionActiveChanged.Broadcast(*this, bRootMotionActive);
+	}
+
+	if (!CharacterOwner->HasAuthority())
 	{
 		return;
 	}

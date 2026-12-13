@@ -12,6 +12,7 @@ reads top to bottom although it lasts many frames.
 """
 import math
 import os
+import re
 import sys
 import time
 import traceback
@@ -137,6 +138,28 @@ def has_tag(character, tag_name):
 
 def distance_2d(a, b):
     return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def log_file_path():
+    """The log this editor writes: the one named on the command line, or the project's default."""
+    match = re.search(r'-abslog="?([^" ]+)', unreal.SystemLibrary.get_command_line(), re.IGNORECASE)
+    if match:
+        return match.group(1)
+    return os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_log_dir()), "OnlineThirdPerson.log")
+
+
+def measurement_lines(kind):
+    """What the game itself measured: the LogNetDemo lines of one kind ("Stopwatch" or "Correction"), oldest first."""
+    unreal.SystemLibrary.execute_console_command(None, "FLUSHLOG")
+    marker = "LogNetDemo: %s: " % kind
+    with open(log_file_path(), encoding="utf-8", errors="replace") as log_file:
+        return [line.split(marker, 1)[1].strip() for line in log_file if marker in line]
+
+
+def stopwatch_mark(line, machine):
+    """Milliseconds of one mark in a Stopwatch line ("owner", "server", "observer"), or None when it says "none"."""
+    match = re.search(machine + r"=([+-][0-9.]+) ms", line)
+    return float(match.group(1)) if match else None
 
 
 # How long to wait for all machines to agree after something changed. Longer when the network is made bad.
@@ -362,6 +385,15 @@ def check_dash(report):
     yield from wait_seconds(1.5)
     report.check("dash: the cooldown ends on the server and on the owner",
                  not has_tag(on_server, "Cooldown.Dash") and not has_tag(mine, "Cooldown.Dash"))
+
+    # The game's own stopwatch: one record for the one dash that happened, complete about 2 s after it.
+    records = measurement_lines("Stopwatch")
+    report.check("dash: the stopwatch wrote one record", len(records) == 1, "records: %s" % records)
+    if records:
+        marks = [stopwatch_mark(records[-1], machine) for machine in ("owner", "server", "observer")]
+        report.check("dash: the record has all three marks in order, the owner's within a frame of the key press",
+                     None not in marks and "InputTag.Ability.Dash" in records[-1] and 0.0 <= marks[0] < 5.0 and marks[0] <= marks[1] <= marks[2],
+                     records[-1])
 
     # The direction is chosen on the client and sent with the activation: steering right must dash to the right.
     press(first, "D")
@@ -671,21 +703,45 @@ def check_agreement(report, name, client_world):
     report.check("%s: the other client agrees afterwards" % name, other_error < 5.0, "difference %.1f cm" % other_error)
 
 
+def correction_jumps():
+    """Jump distances (cm) of all position corrections the game has logged so far."""
+    return [float(re.search(r"jump=([0-9.]+)", line).group(1)) for line in measurement_lines("Correction")]
+
+
 def bad_network_dashes(report, count):
     first = client_worlds()[0]
     distances = []
+    jumps = []
     for index in range(count):
         mine, on_server, on_second = yield from lane_setup()
         yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
         start = on_server.get_actor_location()
+        # Corrections are counted from here, so those caused by moving the character to the lane are left out.
+        corrections_before = len(correction_jumps())
         yield from hold(first, "Q", 0.1)
         yield from wait_seconds(1.0)
         yield from check_agreement(report, "dash %d" % index, first)
         distances.append(distance_2d(start, on_server.get_actor_location()))
+        jumps += correction_jumps()[corrections_before:]
         yield from wait_seconds(2.0)
         report.check("dash %d: no cooldown left behind" % index, not has_tag(mine, "Cooldown.Dash") and not has_tag(on_server, "Cooldown.Dash"))
+    report.info("position corrections on the lagging client during %d dashes: %d, largest jump %.0f cm"
+                % (count, len(jumps), max(jumps, default=0.0)))
     report.info("dash distance on the server over %d dashes: %.0f to %.0f cm (600 plus the stop on a clean network)"
                 % (count, min(distances), max(distances)))
+
+    yield from wait_seconds(2.0)
+    records = measurement_lines("Stopwatch")[-count:]
+    for record in records:
+        report.info("stopwatch: " + record)
+    # A dash without a server mark is one the server never moved: the stock dash loses it when the packet with the
+    # activation is lost. That is a measurement, not a failure of the test.
+    server_marks = [stopwatch_mark(record, "server") for record in records]
+    applied = [mark for mark in server_marks if mark is not None]
+    report.info("the server moved the character in %d of %d dashes" % (len(applied), count))
+    report.check("dashes: the stopwatch recorded each one, and no server mark is earlier than the lag",
+                 len(records) == count and all(mark >= BAD_LAG_MILLISECONDS for mark in applied),
+                 "server marks: %s" % server_marks)
 
 
 def bad_network_sprint(report):

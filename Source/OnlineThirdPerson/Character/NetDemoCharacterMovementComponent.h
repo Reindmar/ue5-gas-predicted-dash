@@ -22,6 +22,22 @@ class UNetDemoCharacterMovementComponent : public UCharacterMovementComponent
 
 public:
 	/**
+	 * Fired on every machine when this character starts or stops being moved by a Root Motion Source: on the owning
+	 * client when it predicts the move, on the server when it simulates the first such move, on other clients when
+	 * the replicated source starts to act. Static, so a listener hears all characters of all worlds of the process
+	 * (Play In Editor has several) and picks its own.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRootMotionActiveChanged, const UNetDemoCharacterMovementComponent& /*Movement*/, bool /*bActive*/);
+	static FOnRootMotionActiveChanged OnRootMotionActiveChanged;
+
+	/**
+	 * Fired on the owning client after a correction from the server was applied and the unacknowledged moves were
+	 * replayed. JumpDistance is how far the character then stands from where it stood before the correction.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/, float /*JumpDistance*/);
+	static FOnPositionCorrected OnPositionCorrected;
+
+	/**
 	 * Owning client only: says whether the player wants to sprint.
 	 * Reaches the server as a bit in each ServerMovePacked (unreliable). A lost move does not lose the request, because every
 	 * following move repeats the bit.
@@ -38,7 +54,12 @@ public:
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 
 protected:
+	using Super::OnClientCorrectionReceived;
+
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
+	virtual void OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp, FVector NewLocation,
+		FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase,
+		bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection) override;
 	virtual bool ClientUpdatePositionAfterServerUpdate() override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
@@ -64,6 +85,15 @@ private:
 
 	/** Server only: whether State.Sprinting is currently set on the ability system. */
 	uint8 bSprintTagPublished : 1 = false;
+
+	/** What OnRootMotionActiveChanged said last. */
+	uint8 bRootMotionReported : 1 = false;
+
+	/** Owning client: a correction has arrived and its replay has not happened yet. */
+	uint8 bCorrectionPending : 1 = false;
+
+	/** Owning client: where the character stood when the pending correction arrived. */
+	FVector LocationBeforeCorrection = FVector::ZeroVector;
 
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedAbilitySystem;
 };

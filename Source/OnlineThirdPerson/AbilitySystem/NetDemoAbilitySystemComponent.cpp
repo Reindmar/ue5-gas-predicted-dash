@@ -12,6 +12,8 @@ namespace
 	}
 }
 
+UNetDemoAbilitySystemComponent::FOnAbilityActivatedByInput UNetDemoAbilitySystemComponent::OnAbilityActivatedByInput;
+
 UNetDemoAbilitySystemComponent::UNetDemoAbilitySystemComponent()
 {
 	SetIsReplicatedByDefault(true);
@@ -78,14 +80,20 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 
 	// The payload is built only when activation can succeed: building it may cost a trace.
 	FGameplayEventData Payload;
+	bool bActivated = false;
 	if (bStartsOnThisClient && Ability->CanActivateAbility(Spec.Handle, AbilityActorInfo.Get()) && Ability->MakeActivationPayload(*AbilityActorInfo, Payload))
 	{
 		// Activating "from an event" is the stock way to send data along: the engine then uses
 		// ServerTryActivateAbilityWithEventData, and the payload reaches ActivateAbility on both sides.
-		TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &Payload, *this);
+		bActivated = TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &Payload, *this);
 	}
 	else
 	{
-		TryActivateAbility(Spec.Handle);
+		bActivated = TryActivateAbility(Spec.Handle);
+	}
+
+	if (bActivated)
+	{
+		OnAbilityActivatedByInput.Broadcast(*this, InputTag);
 	}
 }

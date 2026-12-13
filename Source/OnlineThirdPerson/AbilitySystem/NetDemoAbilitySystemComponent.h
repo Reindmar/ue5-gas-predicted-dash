@@ -16,6 +16,14 @@ class UNetDemoAbilitySystemComponent : public UAbilitySystemComponent
 public:
 	UNetDemoAbilitySystemComponent();
 
+	/**
+	 * Fired on the owning client when an input press has started an ability.
+	 * Static, so a listener does not have to track which character is the local one. In Play In Editor it fires
+	 * for every client world of the process; listeners compare worlds.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAbilityActivatedByInput, const UNetDemoAbilitySystemComponent& /*AbilitySystem*/, const FGameplayTag& /*InputTag*/);
+	static FOnAbilityActivatedByInput OnAbilityActivatedByInput;
+
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
 
