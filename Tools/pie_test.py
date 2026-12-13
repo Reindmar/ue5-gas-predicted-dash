@@ -669,6 +669,7 @@ def scenario_all(report):
     yield from check_walking(report)
     yield from check_jump(report)
     yield from check_dash(report)
+    yield from screenshot(client_worlds()[0], "hud")
     yield from check_sprint(report)
     yield from check_exhaustion(report)
     yield from check_attack(report)

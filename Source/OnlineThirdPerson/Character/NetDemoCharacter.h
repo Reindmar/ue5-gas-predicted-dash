@@ -31,6 +31,8 @@ public:
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
+	const UNetDemoInputConfig* GetAbilityInputConfig() const { return AbilityInputConfig; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void NotifyControllerChanged() override;

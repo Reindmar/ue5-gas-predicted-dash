@@ -496,6 +496,7 @@ def create_game_mode(character_class):
     blueprint = load_or_create_blueprint("BP_NetDemoGameMode", GAME_FOLDER, unreal.GameModeBase)
     defaults = defaults_of(blueprint)
     defaults.set_editor_property("default_pawn_class", character_class)
+    defaults.set_editor_property("hud_class", unreal.NetDemoHUD)
     finish_blueprint(blueprint)
     return blueprint.generated_class()
 
