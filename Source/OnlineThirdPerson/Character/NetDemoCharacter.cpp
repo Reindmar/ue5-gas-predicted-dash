@@ -3,8 +3,10 @@
 #include "AbilitySystem/NetDemoAbilitySet.h"
 #include "AbilitySystem/NetDemoAbilitySystemComponent.h"
 #include "AbilitySystem/NetDemoAttributeSet.h"
+#include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Character/NetDemoCharacterMovementComponent.h"
+#include "Character/NetDemoDeathComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
@@ -43,6 +45,7 @@ ANetDemoCharacter::ANetDemoCharacter(const FObjectInitializer& ObjectInitializer
 
 	AbilitySystemComponent = CreateDefaultSubobject<UNetDemoAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UNetDemoAttributeSet>(TEXT("AttributeSet"));
+	DeathComponent = CreateDefaultSubobject<UNetDemoDeathComponent>(TEXT("DeathComponent"));
 }
 
 UAbilitySystemComponent* ANetDemoCharacter::GetAbilitySystemComponent() const
@@ -53,6 +56,13 @@ UAbilitySystemComponent* ANetDemoCharacter::GetAbilitySystemComponent() const
 void ANetDemoCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Animation never moves the capsule. Root motion inside a montage is taken out of the pose and dropped, so the
+	// movement component stays the only thing that moves the character, on every machine alike.
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	}
 
 	if (HasAuthority() && AbilitySet)
 	{

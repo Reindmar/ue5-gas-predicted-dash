@@ -205,6 +205,25 @@ EFFECTS = {
 
     "GE_Dash_Cost": dict(duration="instant", modifiers=[("Stamina", "AddBase", -25.0)]),
     "GE_Dash_Cooldown": dict(duration=2.0, grants=["Cooldown.Dash"]),
+
+    # Damage goes through the Damage attribute, which the attribute set turns into a Health change.
+    "GE_Attack_Damage": dict(duration="instant", modifiers=[("Damage", "AddBase", 20.0)]),
+    "GE_Attack_Cooldown": dict(duration=0.8, grants=["Cooldown.Attack"]),
+    "GE_Death": dict(duration="infinite", grants=["State.Dead"]),
+
+    "GE_SlowShot_Damage": dict(duration="instant", modifiers=[("Damage", "AddBase", 10.0)]),
+    "GE_SlowShot_Slow": dict(
+        duration=3.0, modifiers=[("MoveSpeed", "MultiplyAdditive", 0.5)], grants=["State.Slowed"], single=True),
+    "GE_SlowShot_Cooldown": dict(duration=4.0, grants=["Cooldown.SlowShot"]),
+
+    # State.Stunned stops movement and blocks abilities; whatever action is running is cancelled as well.
+    "GE_StunStrike_Stun": dict(duration=1.5, grants=["State.Stunned"], cancels=["Ability.Action"], single=True),
+    "GE_StunStrike_Cooldown": dict(duration=8.0, grants=["Cooldown.StunStrike"]),
+
+    # Healing goes through the Healing attribute the same way damage goes through Damage: 5 ticks of 8.
+    "GE_Regeneration_Heal": dict(
+        duration=5.0, period=1.0, modifiers=[("Healing", "AddBase", 8.0)], grants=["State.Regenerating"], single=True),
+    "GE_Regeneration_Cooldown": dict(duration=10.0, grants=["Cooldown.Regeneration"]),
 }
 
 
@@ -276,6 +295,33 @@ def create_effect(name, duration, period=0.0, modifiers=(), grants=(), ongoing_r
     return blueprint.generated_class()
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# Montages: made from animations of the Third Person template content, which is not part of this repository
+# ----------------------------------------------------------------------------------------------------------------------
+
+MONTAGE_FOLDER = ROOT + "/Characters"
+
+# montage -> source animation
+MONTAGES = {
+    "AM_Attack": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01",
+    "AM_SlowShot": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03",
+    "AM_StunStrike": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack",
+}
+
+
+def create_montages():
+    montages = {}
+    for name, animation_path in MONTAGES.items():
+        animation = unreal.load_asset(animation_path)
+        factory = unreal.AnimMontageFactory()
+        factory.set_editor_property("source_animation", animation)
+        factory.set_editor_property("target_skeleton", animation.get_editor_property("skeleton"))
+        montages[name] = load_or_create(name, MONTAGE_FOLDER, unreal.AnimMontage, factory)
+        assets.save_loaded_asset(montages[name], False)
+        log("montage %s: %.2f s" % (name, montages[name].get_play_length()))
+    return montages
+
+
 def create_effects():
     effect_classes = {name: create_effect(name, **definition) for name, definition in EFFECTS.items()}
     log("effects: %d" % len(effect_classes))
@@ -295,7 +341,7 @@ ACTION_BLOCKERS = ["State.Dead", "State.Stunned"]
 # parent: the C++ class.  tags: what the ability is, for effects that cancel abilities by tag.
 # blocked_by: owner tags that refuse activation.  cost / cooldown: effects applied when the ability commits.
 # trigger: the gameplay event that starts the ability on the server instead of input.
-# properties: the class's own settings; effects are given by asset name.
+# properties: the class's own settings; effects and montages are given by asset name.
 ABILITIES = {
     "GA_Dash": dict(
         parent=unreal.NetDemoAbility_Dash, tags=["Ability.Action.Dash"], blocked_by=ACTION_BLOCKERS,
@@ -307,6 +353,31 @@ ABILITIES = {
     "GA_Exhaustion": dict(
         parent=unreal.NetDemoAbility_SelfEffects, tags=["Ability.Passive.Exhaustion"], trigger="Event.Stamina.Depleted",
         properties=dict(effects_to_apply=["GE_Stamina_Exhausted"])),
+
+    "GA_Attack": dict(
+        parent=unreal.NetDemoAbility_TraceAttack, tags=["Ability.Action.Attack"], blocked_by=ACTION_BLOCKERS,
+        cooldown="GE_Attack_Cooldown",
+        properties=dict(range=250.0, trace_radius=40.0, server_range_tolerance=200.0, target_effects=["GE_Attack_Damage"],
+                        action_duration=0.6, montage="AM_Attack")),
+    "GA_Death": dict(
+        parent=unreal.NetDemoAbility_Death, tags=["Ability.Passive.Death"], trigger="Event.Health.Depleted",
+        properties=dict(death_effect="GE_Death", respawn_delay=3.0)),
+
+    # The same attack class with other numbers and effects: a long thin line that slows, a short thick one that stuns.
+    "GA_SlowShot": dict(
+        parent=unreal.NetDemoAbility_TraceAttack, tags=["Ability.Action.SlowShot"], blocked_by=ACTION_BLOCKERS,
+        cooldown="GE_SlowShot_Cooldown",
+        properties=dict(range=1500.0, trace_radius=20.0, server_range_tolerance=300.0,
+                        target_effects=["GE_SlowShot_Damage", "GE_SlowShot_Slow"], action_duration=0.5, montage="AM_SlowShot")),
+    "GA_StunStrike": dict(
+        parent=unreal.NetDemoAbility_TraceAttack, tags=["Ability.Action.StunStrike"], blocked_by=ACTION_BLOCKERS,
+        cooldown="GE_StunStrike_Cooldown",
+        properties=dict(range=250.0, trace_radius=40.0, server_range_tolerance=200.0,
+                        target_effects=["GE_StunStrike_Stun"], action_duration=0.8, montage="AM_StunStrike")),
+    "GA_Regeneration": dict(
+        parent=unreal.NetDemoAbility_SelfEffects, tags=["Ability.Action.Regeneration"], blocked_by=ACTION_BLOCKERS,
+        cooldown="GE_Regeneration_Cooldown",
+        properties=dict(effects_to_apply=["GE_Regeneration_Heal"])),
 }
 
 # ability asset -> input tag ("" = started by a gameplay event, not by input)
@@ -314,17 +385,24 @@ ABILITY_SET = {
     "GA_Dash": "InputTag.Ability.Dash",
     "GA_Sprint": "InputTag.Ability.Sprint",
     "GA_Exhaustion": "",
+    "GA_Attack": "InputTag.Ability.Attack",
+    "GA_Death": "",
+    "GA_SlowShot": "InputTag.Ability.SlowShot",
+    "GA_StunStrike": "InputTag.Ability.StunStrike",
+    "GA_Regeneration": "InputTag.Ability.Regeneration",
 }
 
 # effects every character starts with
 START_EFFECTS = ["GE_Character_InitialAttributes", "GE_Stamina_Regeneration", "GE_Stamina_SprintDrain"]
 
 
-def create_abilities(effect_classes):
+def create_abilities(effect_classes, montages):
+    named_assets = dict(effect_classes, **montages)
+
     def resolve(value):
-        """Replaces effect asset names with the effect classes."""
-        if isinstance(value, str) and value in effect_classes:
-            return effect_classes[value]
+        """Replaces asset names with the assets: effect classes and montages."""
+        if isinstance(value, str) and value in named_assets:
+            return named_assets[value]
         if isinstance(value, list):
             return [resolve(item) for item in value]
         return value
@@ -509,7 +587,7 @@ def report_leftovers():
 def main():
     actions, mapping_context, input_config = create_input()
     effect_classes = create_effects()
-    ability_classes = create_abilities(effect_classes)
+    ability_classes = create_abilities(effect_classes, create_montages())
     ability_set = create_ability_set(ability_classes, effect_classes)
     character_class = create_character(actions, mapping_context, input_config, ability_set)
     create_game_mode(character_class)

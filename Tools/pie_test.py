@@ -2,7 +2,8 @@
 client windows and checks what happened on the server and on both clients.
 
 Run Tools/RunPieTest.bat with the editor closed. It starts the editor with this script, waits for it to close itself,
-prints the result lines and returns a non-zero exit code unless the run passed.
+prints the result lines and returns a non-zero exit code unless the run passed. "RunPieTest.bat badnet" plays the
+bad-network scenario instead: the first client gets lag and packet loss, and the checks are about ending up in agreement.
 
 Every check writes one log line that starts with "NetDemoTest:"; the last one is the overall result.
 
@@ -11,6 +12,7 @@ reads top to bottom although it lasts many frames.
 """
 import math
 import os
+import sys
 import time
 import traceback
 
@@ -137,13 +139,38 @@ def distance_2d(a, b):
     return math.hypot(a.x - b.x, a.y - b.y)
 
 
+# How long to wait for all machines to agree after something changed. Longer when the network is made bad.
+settle_seconds = 0.5
+
+
+def settle():
+    yield from wait_seconds(settle_seconds)
+
+
 def place(client_world, x, y, yaw):
     """Moves the client's character on the server (the client is then corrected) and turns its camera."""
     on_server = same_character_in(server_world(), local_character(client_world))
     on_server.set_actor_location(unreal.Vector(x, y, on_server.get_actor_location().z), False, True)
     controller = unreal.GameplayStatics.get_player_controller(client_world, 0)
     controller.set_control_rotation(unreal.Rotator(pitch=0.0, yaw=yaw, roll=0.0))
-    yield from wait_seconds(0.5)
+    yield from settle()
+
+
+def set_bad_network(client_world, lag_milliseconds, loss_percent):
+    """Delays and drops this client's packets in both directions with the engine's own emulation commands."""
+    global settle_seconds
+    for command in ("NetEmulation.PktLag %d" % lag_milliseconds,
+                    "NetEmulation.PktIncomingLagMin %d" % lag_milliseconds,
+                    "NetEmulation.PktIncomingLagMax %d" % lag_milliseconds,
+                    "NetEmulation.PktLoss %d" % loss_percent,
+                    "NetEmulation.PktIncomingLoss %d" % loss_percent):
+        unreal.SystemLibrary.execute_console_command(client_world, command)
+    settle_seconds = 0.5 + 4.0 * lag_milliseconds / 1000.0
+
+
+def ping_milliseconds(client_world):
+    state = local_character(client_world).get_editor_property("player_state")
+    return state.get_ping_in_milliseconds()
 
 
 def measure_frame_rate(seconds):
@@ -411,6 +438,196 @@ def check_exhaustion(report):
     check_positions_agree(report, "exhaustion", mine, on_server, on_second)
 
 
+def copies_of_second_character():
+    """The second client's character as its owner, the server and the first client have it."""
+    first, second = client_worlds()
+    victim = local_character(second)
+    return victim, same_character_in(server_world(), victim), same_character_in(first, victim)
+
+
+def face_to_face(distance):
+    """Stands the first client's character at the lane start and the second client's character in front of it."""
+    first, second = client_worlds()
+    yield from place(second, LANE_START[0] + distance, LANE_START[1], LANE_YAW + 180.0)
+    yield from place(first, LANE_START[0], LANE_START[1], LANE_YAW)
+
+
+def check_attack(report):
+    """Left mouse button: the client names the target, the server takes its health, everybody sees the new value."""
+    first = client_worlds()[0]
+    yield from face_to_face(200.0)
+    attacker = local_character(first)
+    victim, victim_on_server, victim_on_first = copies_of_second_character()
+
+    yield from hold(first, "LeftMouseButton", 0.1)
+    report.check("attack: the attacker shows the cooldown at once", has_tag(attacker, "Cooldown.Attack"))
+    yield from screenshot(first, "attack")
+    health = [attribute_value(character, "Health") for character in (victim_on_server, victim, victim_on_first)]
+    report.check("attack: the server takes 20 health from the target", health[0] == 80.0, "health %s" % health[0])
+    report.check("attack: the target's owner and the attacker see the new health", health[1] == 80.0 and health[2] == 80.0,
+                 "owner %s, attacker %s" % (health[1], health[2]))
+    yield from wait_seconds(1.0)
+
+    yield from face_to_face(700.0)
+    yield from hold(first, "LeftMouseButton", 0.1)
+    yield from wait_seconds(0.5)
+    health = attribute_value(victim_on_server, "Health")
+    report.check("attack: a target out of range keeps its health", health == 80.0, "health %s" % health)
+    yield from wait_seconds(1.0)
+
+    # The swing is an animation only: it must neither stop a walking character nor swallow a dash.
+    attacker_on_server = same_character_in(server_world(), attacker)
+    yield from place(first, LANE_START[0], LANE_START[1] + 400.0, LANE_YAW)
+    press(first, "W")
+    yield from wait_seconds(0.5)
+    start = attacker_on_server.get_actor_location()
+    yield from hold(first, "LeftMouseButton", 0.1)
+    yield from wait_seconds(0.7)
+    walked = distance_2d(start, attacker_on_server.get_actor_location())
+    release(first, "W")
+    report.check("attack: swinging does not stop a walking character", walked > 330.0, "moved %.0f cm in 0.8 s" % walked)
+    yield from wait_seconds(1.0)
+
+    yield from wait_until(lambda: attribute_value(attacker_on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    start = attacker_on_server.get_actor_location()
+    yield from hold(first, "LeftMouseButton", 0.1)
+    yield from hold(first, "Q", 0.1)
+    yield from wait_seconds(0.9)
+    dashed = distance_2d(start, attacker_on_server.get_actor_location())
+    report.check("attack: a dash during the swing covers its full distance", dashed > 590.0, "moved %.0f cm" % dashed)
+    check_positions_agree(report, "dash during a swing", attacker, attacker_on_server, same_character_in(client_worlds()[1], attacker))
+    yield from wait_seconds(2.0)
+
+
+def check_death_and_respawn(report):
+    """Attacks until the target dies: it stops moving, turns into a body, and the player gets a new character."""
+    first, second = client_worlds()
+    yield from face_to_face(200.0)
+    victim, victim_on_server, victim_on_first = copies_of_second_character()
+
+    for _ in range(4):
+        yield from hold(first, "LeftMouseButton", 0.1)
+        yield from wait_seconds(1.0)
+    report.check("death: the server marks the target dead", has_tag(victim_on_server, "State.Dead"),
+                 "health %s" % attribute_value(victim_on_server, "Health"))
+    report.check("death: its owner and the attacker see the dead tag", has_tag(victim, "State.Dead") and has_tag(victim_on_first, "State.Dead"))
+
+    before = victim_on_server.get_actor_location()
+    yield from hold(second, "W", 0.5)
+    moved = distance_2d(before, victim_on_server.get_actor_location())
+    report.check("death: the dead character does not move", moved < 5.0, "moved %.0f cm" % moved)
+    yield from screenshot(first, "death")
+
+    def respawned():
+        character = local_character(second)
+        return character is not None and character != victim and player_id(character) is not None \
+            and attribute_value(character, "Health") == 100.0
+
+    yield from wait_until(respawned, 8.0, "the dead player to get a new character")
+    yield from wait_seconds(0.5)
+    new_character = local_character(second)
+    new_on_server = same_character_in(server_world(), new_character)
+    report.check("respawn: the new character is alive with full health on the server",
+                 new_on_server is not None and attribute_value(new_on_server, "Health") == 100.0 and not has_tag(new_on_server, "State.Dead"))
+    report.check("respawn: every machine has two characters again",
+                 all(len(characters(world)) == 2 for world in [server_world()] + client_worlds()))
+
+    start = new_on_server.get_actor_location()
+    yield from hold(second, "W", 1.0)
+    yield from wait_seconds(0.5)
+    walked = distance_2d(start, new_on_server.get_actor_location())
+    report.check("respawn: the new character obeys input", walked > 300.0, "moved %.0f cm" % walked)
+    error = distance_2d(new_character.get_actor_location(), new_on_server.get_actor_location())
+    report.check("respawn: owner and server agree on its position", error < 5.0, "difference %.1f cm" % error)
+
+
+def check_slow_shot(report):
+    """Right mouse button: a long-range hit that damages the target and halves its speed for a while."""
+    first, second = client_worlds()
+    yield from face_to_face(800.0)
+    victim, victim_on_server, victim_on_first = copies_of_second_character()
+    health_before = attribute_value(victim_on_server, "Health")
+
+    yield from hold(first, "RightMouseButton", 0.1)
+    yield from wait_seconds(0.4)
+    report.check("slow shot: the server damages the far target", attribute_value(victim_on_server, "Health") == health_before - 10.0,
+                 "health %s -> %s" % (health_before, attribute_value(victim_on_server, "Health")))
+    report.check("slow shot: every machine sees the slowed tag",
+                 has_tag(victim_on_server, "State.Slowed") and has_tag(victim, "State.Slowed") and has_tag(victim_on_first, "State.Slowed"))
+    speeds = [attribute_value(character, "MoveSpeed") for character in (victim_on_server, victim)]
+    report.check("slow shot: move speed is halved on the server and for the target's owner", speeds == [250.0, 250.0], "speeds %s" % speeds)
+
+    start = victim_on_server.get_actor_location()
+    yield from hold(second, "W", 1.0)
+    walked = distance_2d(start, victim_on_server.get_actor_location())
+    report.check("slow shot: the slowed character covers half the usual ground", 180.0 < walked < 270.0, "moved %.0f cm in 1 s" % walked)
+
+    yield from wait_seconds(2.5)
+    speeds = [attribute_value(character, "MoveSpeed") for character in (victim_on_server, victim)]
+    report.check("slow shot: speed returns when the effect ends", speeds == [500.0, 500.0] and not has_tag(victim_on_server, "State.Slowed"),
+                 "speeds %s" % speeds)
+    error = distance_2d(victim.get_actor_location(), victim_on_server.get_actor_location())
+    report.check("slow shot: the target's owner and the server agree on its position", error < 5.0, "difference %.1f cm" % error)
+
+
+def check_stun_strike(report):
+    """E: a short-range hit after which the target can neither move nor use abilities for a while."""
+    first, second = client_worlds()
+    yield from face_to_face(200.0)
+    victim, victim_on_server, victim_on_first = copies_of_second_character()
+    yield from wait_until(lambda: attribute_value(victim_on_server, "Stamina") >= 99.0, 15.0, "the target's stamina to refill")
+
+    yield from hold(first, "E", 0.1)
+    yield from wait_seconds(0.3)
+    report.check("stun: every machine sees the stunned tag",
+                 has_tag(victim_on_server, "State.Stunned") and has_tag(victim, "State.Stunned") and has_tag(victim_on_first, "State.Stunned"))
+
+    start = victim_on_server.get_actor_location()
+    press(second, "W")
+    yield from hold(second, "Q", 0.1)
+    yield from wait_seconds(0.5)
+    release(second, "W")
+    moved = distance_2d(start, victim_on_server.get_actor_location())
+    report.check("stun: the target can neither walk nor dash", moved < 5.0, "moved %.0f cm" % moved)
+    report.check("stun: the refused dash costs nothing", attribute_value(victim_on_server, "Stamina") >= 99.0
+                 and not has_tag(victim_on_server, "Cooldown.Dash") and not has_tag(victim, "Cooldown.Dash"))
+
+    yield from wait_seconds(1.2)
+    report.check("stun: the tag is gone when the effect ends", not has_tag(victim_on_server, "State.Stunned") and not has_tag(victim, "State.Stunned"))
+    start = victim_on_server.get_actor_location()
+    yield from place(second, start.x, start.y, 0.0)
+    yield from hold(second, "W", 0.5)
+    yield from wait_seconds(0.3)
+    moved = distance_2d(start, victim_on_server.get_actor_location())
+    report.check("stun: the target moves again afterwards", moved > 100.0, "moved %.0f cm" % moved)
+
+
+def check_regeneration(report):
+    """R: a self buff. The owner shows it at once, the server heals in ticks, everybody sees the tag."""
+    first, second = client_worlds()
+    yield from face_to_face(200.0)
+    victim, victim_on_server, victim_on_first = copies_of_second_character()
+    for _ in range(2):
+        yield from hold(first, "LeftMouseButton", 0.1)
+        yield from wait_seconds(1.0)
+    health_before = attribute_value(victim_on_server, "Health")
+
+    yield from hold(second, "R", 0.1)
+    report.check("regeneration: the owner shows the buff and the cooldown at once",
+                 has_tag(victim, "State.Regenerating") and has_tag(victim, "Cooldown.Regeneration"))
+    yield from wait_seconds(0.4)
+    report.check("regeneration: the server and the other client see the buff",
+                 has_tag(victim_on_server, "State.Regenerating") and has_tag(victim_on_first, "State.Regenerating"))
+
+    yield from wait_seconds(5.2)
+    healed = attribute_value(victim_on_server, "Health") - health_before
+    report.check("regeneration: five ticks of 8 health on the server", healed == 40.0, "health %s -> %s" % (health_before, health_before + healed))
+    report.check("regeneration: the owner sees the same health", attribute_value(victim, "Health") == health_before + healed)
+    report.check("regeneration: the buff is gone, the cooldown is not",
+                 not has_tag(victim_on_server, "State.Regenerating") and not has_tag(victim, "State.Regenerating")
+                 and has_tag(victim_on_server, "Cooldown.Regeneration"))
+
+
 def scenario_all(report):
     yield from start_play(report)
     frame_rate = yield from measure_frame_rate(2.0)
@@ -422,8 +639,155 @@ def scenario_all(report):
     yield from check_dash(report)
     yield from check_sprint(report)
     yield from check_exhaustion(report)
+    yield from check_attack(report)
+    yield from check_death_and_respawn(report)
+    yield from check_slow_shot(report)
+    yield from check_stun_strike(report)
+    yield from check_regeneration(report)
     # Only the client that plays inside the editor's own viewport can be captured this way.
     yield from screenshot(client_worlds()[0], "client_0")
 
 
-run(scenario_all)
+# ----------------------------------------------------------------------------------------------------------------------
+# Bad network: the first client has lag and loss. The checks are not about timing but about the end state:
+# after every action all machines must agree again and nothing may stay stuck.
+# ----------------------------------------------------------------------------------------------------------------------
+
+BAD_LAG_MILLISECONDS = 150
+BAD_LOSS_PERCENT = 10
+
+
+def check_agreement(report, name, client_world):
+    """Owner, server and the other client must hold the client's character in the same place."""
+    yield from settle()
+    server = server_world()
+    mine = local_character(client_world)
+    on_server = same_character_in(server, mine)
+    other_world = [world for world in client_worlds() if world != client_world][0]
+    on_other = same_character_in(other_world, mine)
+    owner_error = distance_2d(mine.get_actor_location(), on_server.get_actor_location())
+    other_error = distance_2d(on_other.get_actor_location(), on_server.get_actor_location())
+    report.check("%s: owner and server agree afterwards" % name, owner_error < 5.0, "difference %.1f cm" % owner_error)
+    report.check("%s: the other client agrees afterwards" % name, other_error < 5.0, "difference %.1f cm" % other_error)
+
+
+def bad_network_dashes(report, count):
+    first = client_worlds()[0]
+    distances = []
+    for index in range(count):
+        mine, on_server, on_second = yield from lane_setup()
+        yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+        start = on_server.get_actor_location()
+        yield from hold(first, "Q", 0.1)
+        yield from wait_seconds(1.0)
+        yield from check_agreement(report, "dash %d" % index, first)
+        distances.append(distance_2d(start, on_server.get_actor_location()))
+        yield from wait_seconds(2.0)
+        report.check("dash %d: no cooldown left behind" % index, not has_tag(mine, "Cooldown.Dash") and not has_tag(on_server, "Cooldown.Dash"))
+    report.info("dash distance on the server over %d dashes: %.0f to %.0f cm (600 plus the stop on a clean network)"
+                % (count, min(distances), max(distances)))
+
+
+def bad_network_sprint(report):
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    press(first, "LeftShift")
+    press(first, "W")
+    yield from wait_until(lambda: has_tag(on_server, "State.Exhausted"), 10.0, "the server to declare exhaustion")
+    yield from wait_until(lambda: not has_tag(on_server, "State.Exhausted"), 5.0, "exhaustion to end")
+    yield from wait_seconds(1.0)
+    release(first, "W")
+    release(first, "LeftShift")
+    yield from check_agreement(report, "sprint through exhaustion", first)
+    report.check("sprint: no sprinting tag left behind", not has_tag(on_server, "State.Sprinting"))
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    yield from settle()
+    owner_stamina = attribute_value(mine, "Stamina")
+    report.check("sprint: the owner ends with the server's stamina", owner_stamina >= 99.0, "stamina %.1f" % owner_stamina)
+
+
+def bad_network_attacks(report):
+    """The lagging client attacks a standing target: every hit must land, late but exactly once."""
+    first = client_worlds()[0]
+    yield from face_to_face(200.0)
+    victim, victim_on_server, victim_on_first = copies_of_second_character()
+    health_before = attribute_value(victim_on_server, "Health")
+    for _ in range(3):
+        yield from hold(first, "LeftMouseButton", 0.1)
+        # Far longer than the cooldown: the client does not predict its end and, after a lost packet, keeps it
+        # for several round trips more than the server does. A press made too early would simply not start.
+        yield from wait_seconds(3.0)
+    yield from settle()
+    health = [attribute_value(character, "Health") for character in (victim_on_server, victim, victim_on_first)]
+    report.check("attack: three hits from the lagging client cost exactly 60 health everywhere",
+                 health == [health_before - 60.0] * 3, "before %s, now %s" % (health_before, health))
+
+
+def bad_network_debuffs(report):
+    """The clean client slows and stuns the lagging one while it walks: the server's word must win everywhere."""
+    first, second = client_worlds()
+    yield from place(first, LANE_START[0] + 200.0, LANE_START[1], LANE_YAW)
+    yield from place(second, LANE_START[0], LANE_START[1], LANE_YAW)
+    press(first, "W")
+    yield from hold(second, "RightMouseButton", 0.1)
+    yield from wait_seconds(3.5)
+    yield from hold(second, "E", 0.1)
+    yield from wait_seconds(2.5)
+    release(first, "W")
+    mine = local_character(first)
+    on_server = same_character_in(server_world(), mine)
+    yield from check_agreement(report, "walking through slow and stun", first)
+    report.check("debuffs: nothing left on the lagging client",
+                 not has_tag(mine, "State.Slowed") and not has_tag(mine, "State.Stunned") and attribute_value(mine, "MoveSpeed") == 500.0)
+    report.check("debuffs: the server did damage the lagging client", attribute_value(on_server, "Health") < 100.0)
+
+
+def bad_network_death(report):
+    """The clean client kills the lagging one: it must get a new, working character."""
+    first, second = client_worlds()
+    yield from place(first, LANE_START[0] + 200.0, LANE_START[1], LANE_YAW)
+    yield from place(second, LANE_START[0], LANE_START[1], LANE_YAW)
+    old_character = local_character(first)
+    old_on_server = same_character_in(server_world(), old_character)
+    for _ in range(6):
+        if has_tag(old_on_server, "State.Dead"):
+            break
+        yield from hold(second, "LeftMouseButton", 0.1)
+        yield from wait_seconds(1.0)
+    report.check("death: the lagging client's character dies on the server", has_tag(old_on_server, "State.Dead"))
+
+    def respawned():
+        character = local_character(first)
+        return character is not None and character != old_character and player_id(character) is not None \
+            and attribute_value(character, "Health") == 100.0
+
+    yield from wait_until(respawned, 10.0, "the lagging client to get a new character")
+    yield from settle()
+    new_on_server = same_character_in(server_world(), local_character(first))
+    start = new_on_server.get_actor_location()
+    yield from hold(first, "W", 1.0)
+    yield from check_agreement(report, "walking after respawn", first)
+    walked = distance_2d(start, new_on_server.get_actor_location())
+    report.check("respawn: the new character obeys the lagging client", walked > 300.0, "moved %.0f cm" % walked)
+
+
+def scenario_bad_network(report):
+    yield from start_play(report)
+    first = client_worlds()[0]
+    set_bad_network(first, BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT)
+    yield from wait_seconds(4.0)
+    ping = ping_milliseconds(first)
+    report.info("first client: %d ms of lag each way, %d%% loss each way, measured ping %.0f ms"
+                % (BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT, ping))
+    report.check("the emulation is on", ping > 1.5 * BAD_LAG_MILLISECONDS, "ping %.0f ms" % ping)
+
+    yield from bad_network_dashes(report, 8)
+    yield from bad_network_sprint(report)
+    yield from bad_network_attacks(report)
+    yield from bad_network_debuffs(report)
+    yield from bad_network_death(report)
+
+
+SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network}
+run(SCENARIOS[sys.argv[1] if len(sys.argv) > 1 else "all"])

@@ -11,6 +11,7 @@ class UInputMappingContext;
 class UNetDemoAbilitySet;
 class UNetDemoAbilitySystemComponent;
 class UNetDemoAttributeSet;
+class UNetDemoDeathComponent;
 class UNetDemoInputConfig;
 class USpringArmComponent;
 struct FInputActionValue;
@@ -54,6 +55,9 @@ private:
 	/** The ability system finds attribute sets among its owner's subobjects, so creating it here is all the wiring needed. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UNetDemoAttributeSet> AttributeSet;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UNetDemoDeathComponent> DeathComponent;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> InputMapping;
