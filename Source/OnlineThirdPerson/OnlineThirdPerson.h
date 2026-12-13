@@ -1,8 +1,6 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
 #include "CoreMinimal.h"
 
-/** Main log category used across the project */
-DECLARE_LOG_CATEGORY_EXTERN(LogOnlineThirdPerson, Log, All);
+/** Everything the project measures or decides goes to this category, so one filter shows the whole network story. */
+DECLARE_LOG_CATEGORY_EXTERN(LogNetDemo, Log, All);

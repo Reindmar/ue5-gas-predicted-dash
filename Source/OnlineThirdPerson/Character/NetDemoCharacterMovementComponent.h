@@ -1,0 +1,60 @@
+#pragma once
+
+#include "GameFramework/CharacterMovementComponent.h"
+#include "NetDemoCharacterMovementComponent.generated.h"
+
+class UAbilitySystemComponent;
+
+/**
+ * Ties character movement to the ability system: speed and the permission to move come from attributes and state tags,
+ * the wish to sprint travels inside every move, and the server reports actual sprinting back as the State.Sprinting tag.
+ * Simulates on the owning client (prediction) and on the server (authority); other clients only read speed from it.
+ * Because the sprint flag is part of the move itself, both sides apply it to the very same move; no separate RPC can
+ * arrive early or late. What the flag cannot cover is the permission: tags and attributes reach the client by replication,
+ * so when the server forbids sprinting (exhaustion, stun) the client keeps predicting the old speed for about one round
+ * trip and is then corrected.
+ */
+UCLASS()
+class UNetDemoCharacterMovementComponent : public UCharacterMovementComponent
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Owning client only: says whether the player wants to sprint.
+	 * Reaches the server as a bit in each ServerMovePacked (unreliable). A lost move does not lose the request, because every
+	 * following move repeats the bit.
+	 */
+	void SetSprintInput(bool bNewWantsToSprint);
+
+	/** True while the sprint request of the current move is granted by this machine's tags. */
+	bool IsSprinting() const;
+
+	/** True while a state tag (dead, stunned) forbids moving and jumping. */
+	bool IsMovementBlocked() const;
+
+	virtual float GetMaxSpeed() const override;
+	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
+
+protected:
+	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
+	virtual bool ClientUpdatePositionAfterServerUpdate() override;
+	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
+
+private:
+	friend class FNetDemoSavedMove;
+
+	UAbilitySystemComponent* GetAbilitySystem() const;
+
+	/** Ground speed while sprinting, as a multiple of the MoveSpeed attribute. */
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Sprint", meta = (ClampMin = "1.0"))
+	float SprintSpeedMultiplier = 1.6f;
+
+	/** The sprint request of the move being simulated: player input on the owning client, the move's flag on the server. */
+	uint8 bWantsToSprint : 1 = false;
+
+	/** Server only: whether State.Sprinting is currently set on the ability system. */
+	uint8 bSprintTagPublished : 1 = false;
+
+	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedAbilitySystem;
+};
