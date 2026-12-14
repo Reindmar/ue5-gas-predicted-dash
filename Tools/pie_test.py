@@ -4,6 +4,7 @@ client windows and checks what happened on the server and on both clients.
 Run Tools/RunPieTest.bat with the editor closed. It starts the editor with this script, waits for it to close itself,
 prints the result lines and returns a non-zero exit code unless the run passed. "RunPieTest.bat badnet" plays the
 bad-network scenario instead: the first client gets lag and packet loss, and the checks are about ending up in agreement.
+"RunPieTest.bat series" measures a series of dashes, first on a clean network and then on the bad one, and prints a table.
 
 Every check writes one log line that starts with "NetDemoTest:"; the last one is the overall result.
 
@@ -13,6 +14,7 @@ reads top to bottom although it lasts many frames.
 import math
 import os
 import re
+import statistics
 import sys
 import time
 import traceback
@@ -846,5 +848,92 @@ def scenario_bad_network(report):
     yield from bad_network_death(report)
 
 
-SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network}
+# ----------------------------------------------------------------------------------------------------------------------
+# Series: many dashes in a row, measured by the game's own stopwatch and correction counter and summed up in a table
+# ----------------------------------------------------------------------------------------------------------------------
+
+CLEAN_SERIES_DASHES = 10
+BAD_SERIES_DASHES = 50
+
+
+def dash_series(report, name, count):
+    """Dashes count times on the first client and returns one row of measurements per dash."""
+    first = client_worlds()[0]
+    rows = []
+    for index in range(count):
+        mine, on_server, on_second = yield from lane_setup()
+        # The client keeps its cooldown longer than the server on a bad network; a press made too early would not start.
+        yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
+                              20.0, "stamina to refill and the cooldown to end")
+        start = on_server.get_actor_location()
+        corrections_before = len(correction_jumps())
+        records_before = len(measurement_lines("Stopwatch"))
+        yield from hold(first, "Q", 0.1)
+        # The server closes a stopwatch record 2 s after its first mark, and marks can be late by a resend.
+        yield from wait_seconds(3.2)
+
+        jumps = correction_jumps()[corrections_before:]
+        records = measurement_lines("Stopwatch")[records_before:]
+        rows.append(dict(
+            dash=index + 1,
+            server_distance=distance_2d(start, on_server.get_actor_location()),
+            end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
+            corrections=len(jumps),
+            largest_jump=max(jumps, default=0.0),
+            started=bool(records),
+            owner=stopwatch_mark(records[-1], "owner") if records else None,
+            server=stopwatch_mark(records[-1], "server") if records else None,
+            observer=stopwatch_mark(records[-1], "observer") if records else None))
+    report.check("%s series: after every dash owner and server agree again" % name,
+                 all(row["end_error"] < 5.0 for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
+    return rows
+
+
+def describe(values, unit):
+    if not values:
+        return "no data"
+    return "median %.0f, least %.0f, most %.0f %s" % (statistics.median(values), min(values), max(values), unit)
+
+
+def report_series(report, name, rows):
+    count = len(rows)
+    started = [row for row in rows if row["started"]]
+    moved = [row for row in rows if row["server"] is not None]
+    report.info("%s series: %d dashes pressed, %d started on the pressing client, %d moved by the server (%d%%)"
+                % (name, count, len(started), len(moved), round(100.0 * len(moved) / count)))
+    report.info("%s series: server start after the key press: %s" % (name, describe([row["server"] for row in moved], "ms")))
+    report.info("%s series: other client start after the key press: %s"
+                % (name, describe([row["observer"] for row in rows if row["observer"] is not None], "ms")))
+    report.info("%s series: dash distance on the server: %s" % (name, describe([row["server_distance"] for row in rows], "cm")))
+    report.info("%s series: position corrections per dash: %s; dashes with a jump over 50 cm: %d; largest jump %.0f cm"
+                % (name, describe([row["corrections"] for row in rows], ""), len([row for row in rows if row["largest_jump"] > 50.0]),
+                   max(row["largest_jump"] for row in rows)))
+
+    os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
+    path = os.path.join(SCREENSHOT_FOLDER, "series_%s.csv" % name)
+    columns = ["dash", "started", "owner", "server", "observer", "server_distance", "corrections", "largest_jump", "end_error"]
+    with open(path, "w", encoding="utf-8") as table:
+        table.write(",".join(columns) + "\n")
+        for row in rows:
+            table.write(",".join("" if row[column] is None else str(round(row[column], 1) if isinstance(row[column], float) else row[column])
+                                 for column in columns) + "\n")
+    report.info("%s series: every dash is in %s" % (name, path.replace("\\", "/")))
+
+
+def scenario_series(report):
+    yield from start_play(report)
+    first = client_worlds()[0]
+
+    rows = yield from dash_series(report, "clean", CLEAN_SERIES_DASHES)
+    report_series(report, "clean", rows)
+
+    set_bad_network(first, BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT)
+    yield from wait_seconds(4.0)
+    report.info("first client: %d ms of lag each way, %d%% loss each way, measured ping %.0f ms"
+                % (BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT, ping_milliseconds(first)))
+    rows = yield from dash_series(report, "bad", BAD_SERIES_DASHES)
+    report_series(report, "bad", rows)
+
+
+SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series}
 run(SCENARIOS[sys.argv[1] if len(sys.argv) > 1 else "all"])
