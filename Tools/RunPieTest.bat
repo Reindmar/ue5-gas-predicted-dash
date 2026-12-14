@@ -4,6 +4,7 @@ rem   RunPieTest.bat          every ability on a clean network
 rem   RunPieTest.bat badnet   the same abilities with lag and packet loss on the first client
 rem   RunPieTest.bat series   a series of dashes on a clean and on a bad network, with a table of measurements
 rem   RunPieTest.bat bursts   the same series with lag and packet loss in short bursts
+rem   RunPieTest.bat refusal  dashes the server refuses: how far the client got and how soon it was back
 rem Exit code 0 only when the run passed.
 setlocal
 set ENGINE=C:\Program Files\Epic Games\UE_5.8\Engine

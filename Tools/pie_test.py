@@ -6,6 +6,7 @@ prints the result lines and returns a non-zero exit code unless the run passed. 
 bad-network scenario instead: the first client gets lag and packet loss, and the checks are about ending up in agreement.
 "RunPieTest.bat series" measures a series of dashes, first on a clean network and then on the bad one, and prints a table.
 "RunPieTest.bat bursts" measures the same series with lag and with packet loss that comes in short bursts.
+"RunPieTest.bat refusal" makes the server refuse dashes and measures how far the client got and how soon it was back.
 
 Every check writes one log line that starts with "NetDemoTest:"; the last one is the overall result.
 
@@ -981,5 +982,79 @@ def scenario_bursts(report):
     report_series(report, "bursts", rows)
 
 
-SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series, "bursts": scenario_bursts}
+# ----------------------------------------------------------------------------------------------------------------------
+# Refusal: the server rejects the activation the client has already predicted (the engine's own test switch)
+# ----------------------------------------------------------------------------------------------------------------------
+
+REFUSED_DASHES = 5
+
+
+def refused_dash(report):
+    """One dash the server refuses. Returns how far the client's character got (cm) and when it was back (ms after the press)."""
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
+                          20.0, "stamina to refill and the cooldown to end")
+    # The server will answer the next activation request from any client with "failed".
+    unreal.SystemLibrary.execute_console_command(server_world(), "AbilitySystem.DenyClientActivations 1")
+
+    start = mine.get_actor_location()
+    server_start = on_server.get_actor_location()
+    pressed_at = time.monotonic()
+    press(first, "Q")
+    farthest = 0.0
+    back_after = None
+    trace = []
+    while time.monotonic() - pressed_at < 3.0:
+        if time.monotonic() - pressed_at > 0.1:
+            release(first, "Q")
+        away = distance_2d(mine.get_actor_location(), start)
+        farthest = max(farthest, away)
+        # "Back" is the last return to the place the server never let the character leave.
+        if away > 5.0:
+            back_after = None
+        elif farthest > 20.0 and back_after is None:
+            back_after = (time.monotonic() - pressed_at) * 1000.0
+        trace.append("%.0f:%.0f" % ((time.monotonic() - pressed_at) * 1000.0, away))
+        yield
+
+    return dict(farthest=farthest, back_after=back_after, trace=trace,
+                server_moved=distance_2d(server_start, on_server.get_actor_location()),
+                left_behind=has_tag(mine, "Cooldown.Dash") or has_tag(on_server, "Cooldown.Dash") or attribute_value(mine, "Stamina") < 99.0)
+
+
+def refused_series(report, name, count):
+    rows = []
+    for _ in range(count):
+        rows.append((yield from refused_dash(report)))
+    report.check("%s refusal: the server never moves the character" % name, all(row["server_moved"] < 5.0 for row in rows))
+    report.check("%s refusal: the client always starts the dash and always comes back" % name,
+                 all(row["farthest"] > 20.0 and row["back_after"] is not None for row in rows),
+                 "farthest: %s" % [round(row["farthest"]) for row in rows])
+    # One dash frame by frame, "milliseconds after the press : centimetres from the start", until it is back for good.
+    first_row = rows[0]
+    last_frame = next((index for index, point in enumerate(first_row["trace"])
+                       if first_row["back_after"] is not None and float(point.split(":")[0]) > first_row["back_after"]), len(first_row["trace"]))
+    report.info("%s refusal: first dash frame by frame (ms:cm): %s" % (name, " ".join(first_row["trace"][:last_frame + 1])))
+    report.check("%s refusal: no cost and no cooldown are left on either side" % name, not any(row["left_behind"] for row in rows))
+    report.info("%s refusal: the client got %s before the refusal arrived"
+                % (name, describe([row["farthest"] for row in rows], "cm")))
+    report.info("%s refusal: the client was back where the server holds it %s after the key press"
+                % (name, describe([row["back_after"] for row in rows if row["back_after"] is not None], "ms")))
+
+
+def scenario_refusal(report):
+    yield from start_play(report)
+    first = client_worlds()[0]
+    yield from refused_series(report, "clean", REFUSED_DASHES)
+
+    # Lag only: with loss on top, a refusal could not be told apart from a lost activation.
+    set_bad_network(first, BAD_LAG_MILLISECONDS, 0)
+    yield from wait_seconds(4.0)
+    report.info("first client: %d ms of lag each way, measured ping %.0f ms" % (BAD_LAG_MILLISECONDS, ping_milliseconds(first)))
+    yield from refused_series(report, "lagging", REFUSED_DASHES)
+
+
+SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series, "bursts": scenario_bursts,
+             "refusal": scenario_refusal}
 run(SCENARIOS[sys.argv[1] if len(sys.argv) > 1 else "all"])
