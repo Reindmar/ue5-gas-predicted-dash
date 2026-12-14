@@ -58,6 +58,7 @@ public:
 };
 
 UNetDemoCharacterMovementComponent::FOnRootMotionStarted UNetDemoCharacterMovementComponent::OnRootMotionStarted;
+UNetDemoCharacterMovementComponent::FOnLeftGround UNetDemoCharacterMovementComponent::OnLeftGround;
 UNetDemoCharacterMovementComponent::FOnPositionCorrected UNetDemoCharacterMovementComponent::OnPositionCorrected;
 
 void UNetDemoCharacterMovementComponent::SetSprintInput(bool bNewWantsToSprint)
@@ -185,6 +186,18 @@ void UNetDemoCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, c
 			AbilitySystem->SetLooseGameplayTagCount(NetDemoTags::State_Sprinting, bSprintingNow ? 1 : 0, EGameplayTagReplicationState::TagOnly);
 			bSprintTagPublished = bSprintingNow;
 		}
+	}
+}
+
+void UNetDemoCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+
+	// A replay after a correction runs old moves again and changes modes with them; that is not a new take-off.
+	const bool bReplaying = CharacterOwner && CharacterOwner->bClientUpdating;
+	if (!bReplaying && MovementMode == MOVE_Falling && PreviousMovementMode == MOVE_Walking)
+	{
+		OnLeftGround.Broadcast(*this);
 	}
 }
 

@@ -3,6 +3,16 @@
 #include "GameplayTagContainer.h"
 #include "NetDemoStopwatchRecord.generated.h"
 
+/** The movements the stopwatch times; the names appear in the log. */
+namespace NetDemoStopwatchMovement
+{
+	/** A Root Motion Source began to move the character: in this project, a dash. */
+	inline const FName RootMotion(TEXT("RootMotion"));
+
+	/** The character left the ground: a jump, or a step off an edge. */
+	inline const FName LeftGround(TEXT("LeftGround"));
+}
+
 /**
  * One finished stopwatch record: the moment a key was pressed and the moments the movement it caused began on the pressing
  * client, on the server and on another client.
@@ -18,7 +28,11 @@ struct FNetDemoStopwatchRecord
 	UPROPERTY()
 	int32 PlayerId = INDEX_NONE;
 
-	/** The input that was pressed; empty when the pressing client's report is missing. */
+	/** One of NetDemoStopwatchMovement. */
+	UPROPERTY()
+	FName Movement;
+
+	/** The ability input that was pressed. Empty for a movement no ability starts, or when the presser's report is missing. */
 	UPROPERTY()
 	FGameplayTag InputTag;
 

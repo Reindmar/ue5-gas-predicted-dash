@@ -5,6 +5,8 @@ rem   RunPieTest.bat badnet   the same abilities with lag and packet loss on the
 rem   RunPieTest.bat series   a series of dashes on a clean and on a bad network, with a table of measurements
 rem   RunPieTest.bat bursts   the same series with lag and packet loss in short bursts
 rem   RunPieTest.bat refusal  dashes the server refuses: how far the client got and how soon it was back
+rem   RunPieTest.bat jumps    the series for jumps, whose command travels inside the movement updates
+rem   RunPieTest.bat jumpbursts   the jump series with loss in bursts
 rem Exit code 0 only when the run passed.
 setlocal
 set ENGINE=C:\Program Files\Epic Games\UE_5.8\Engine

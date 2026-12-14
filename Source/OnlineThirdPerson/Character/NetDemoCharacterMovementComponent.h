@@ -31,6 +31,14 @@ public:
 	static FOnRootMotionStarted OnRootMotionStarted;
 
 	/**
+	 * Fired on every machine when this character leaves the ground, by a jump or by walking off an edge: on the owning
+	 * client and on the server when they simulate that move, on other clients when the new movement mode replicates.
+	 * Static for the same reason as OnRootMotionStarted.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnLeftGround, const UNetDemoCharacterMovementComponent& /*Movement*/);
+	static FOnLeftGround OnLeftGround;
+
+	/**
 	 * Fired on the owning client once per frame in which the server corrected the character's position, after the
 	 * unacknowledged moves were replayed. Corrections that arrive in one frame make one jump and one event.
 	 * JumpDistance is how far the character then stands from where it stood before.
@@ -63,6 +71,7 @@ protected:
 		bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection) override;
 	virtual bool ClientUpdatePositionAfterServerUpdate() override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
+	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 
 private:
 	friend class FNetDemoSavedMove;

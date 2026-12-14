@@ -14,8 +14,8 @@ class UNetDemoAbilitySystemComponent;
 class UNetDemoCharacterMovementComponent;
 
 /**
- * Stopwatch of the dash: joins the key press and the starts of the dash movement on the pressing client, the server and
- * another client into one record. One instance per game world. A client's instance takes its marks and sends them to the
+ * Stopwatch of a movement (a dash, a jump): joins the key press and the starts of the movement on the pressing client, the
+ * server and another client into one record. One instance per game world. A client's instance takes its marks and sends them to the
  * server through ANetDemoMeasurementRelay; the server's instance adds its own mark, logs the record and sends it back to
  * every client for the HUD. It only listens to events of the ability system and the movement component.
  * Players get their relay when they log in, so a seamless travel to another map would leave them without one.
@@ -36,8 +36,8 @@ public:
 	 * Server: marks that a client reported through its relay. They are a client's word: a time far from the server's
 	 * clock is ignored, and no client can make the server keep more than a few records per character.
 	 */
-	void ReceiveOwnerMarks(ACharacter& Character, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds);
-	void ReceiveObserverMark(ACharacter& Character, double MovementSeconds);
+	void ReceiveOwnerMarks(ACharacter& Character, FName Movement, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds);
+	void ReceiveObserverMark(ACharacter& Character, FName Movement, double MovementSeconds);
 
 	/** Client: a finished record that the server sent. */
 	void AddFinishedRecord(const FNetDemoStopwatchRecord& Record);
@@ -58,15 +58,19 @@ private:
 	};
 
 	void HandleAbilityActivatedByInput(const UNetDemoAbilitySystemComponent& AbilitySystem, const FGameplayTag& InputTag);
-	void HandleRootMotionStarted(const UNetDemoCharacterMovementComponent& Movement);
+	void HandleRootMotionStarted(const UNetDemoCharacterMovementComponent& MovementComponent);
+	void HandleLeftGround(const UNetDemoCharacterMovementComponent& MovementComponent);
+
+	/** Any machine: takes this machine's mark for a movement that has just begun and passes it on. */
+	void MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent, FName Movement);
 	void HandlePostLogin(AGameModeBase* GameMode, APlayerController* NewPlayer);
 	void HandleLogout(AGameModeBase* GameMode, AController* Exiting);
 
-	/** Server: the open record of this character that a mark taken at MarkSeconds belongs to, or null. */
-	FNetDemoStopwatchRecord* FindOpenRecord(const ACharacter& Character, double MarkSeconds);
+	/** Server: the open record of this character and movement that a mark taken at MarkSeconds belongs to, or null. */
+	FNetDemoStopwatchRecord* FindOpenRecord(const ACharacter& Character, FName Movement, double MarkSeconds);
 
-	/** Server: opens a record for this character; null when the character already has as many as allowed. */
-	FNetDemoStopwatchRecord* AddOpenRecord(ACharacter& Character);
+	/** Server: opens a record; null when the movement is unknown or the character already has as many records as allowed. */
+	FNetDemoStopwatchRecord* AddOpenRecord(ACharacter& Character, FName Movement);
 
 	/** Server: stops waiting for reports, logs the record and sends it to every client. */
 	void FinishRecord(int32 RecordId);
@@ -81,6 +85,7 @@ private:
 
 	FDelegateHandle AbilityActivatedHandle;
 	FDelegateHandle RootMotionHandle;
+	FDelegateHandle LeftGroundHandle;
 	FDelegateHandle PostLoginHandle;
 	FDelegateHandle LogoutHandle;
 };

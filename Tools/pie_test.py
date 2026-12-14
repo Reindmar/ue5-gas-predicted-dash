@@ -7,6 +7,7 @@ bad-network scenario instead: the first client gets lag and packet loss, and the
 "RunPieTest.bat series" measures a series of dashes, first on a clean network and then on the bad one, and prints a table.
 "RunPieTest.bat bursts" measures the same series with lag and with packet loss that comes in short bursts.
 "RunPieTest.bat refusal" makes the server refuse dashes and measures how far the client got and how soon it was back.
+"RunPieTest.bat jumps" and "RunPieTest.bat jumpbursts" measure jumps the way "series" and "bursts" measure dashes.
 
 Every check writes one log line that starts with "NetDemoTest:"; the last one is the overall result.
 
@@ -162,6 +163,11 @@ def log_lines_after(marker):
 def measurement_lines(kind):
     """What the game itself measured: the LogNetDemo lines of one kind ("Stopwatch" or "Correction"), oldest first."""
     return log_lines_after("LogNetDemo: %s: " % kind)
+
+
+def stopwatch_records(movement):
+    """The stopwatch lines about one kind of movement: "RootMotion" (a dash) or "LeftGround" (a jump)."""
+    return [line for line in measurement_lines("Stopwatch") if "movement=%s " % movement in line]
 
 
 def stopwatch_mark(line, machine):
@@ -379,7 +385,13 @@ def check_jump(report):
         yield
     release(first, "SpaceBar")
     report.check("jump: Space lifts the character on the server", highest - ground > 30.0, "rose %.0f cm" % (highest - ground))
-    yield from wait_seconds(1.0)
+
+    # The stopwatch times a jump like a dash. Its record closes about 2 s after the first mark.
+    yield from wait_seconds(2.5)
+    records = stopwatch_records("LeftGround")
+    marks = [stopwatch_mark(records[-1], machine) for machine in ("owner", "server", "observer")] if records else []
+    report.check("jump: the stopwatch wrote one record with all three marks in order",
+                 len(records) == 1 and None not in marks and marks[0] <= marks[1] <= marks[2], "records: %s" % records)
 
 
 def check_dash(report):
@@ -415,7 +427,7 @@ def check_dash(report):
                  not has_tag(on_server, "Cooldown.Dash") and not has_tag(mine, "Cooldown.Dash"))
 
     # The game's own stopwatch: one record for the one dash that happened, complete about 2 s after it.
-    records = measurement_lines("Stopwatch")
+    records = stopwatch_records("RootMotion")
     report.check("dash: the stopwatch wrote one record", len(records) == 1, "records: %s" % records)
     if records:
         marks = [stopwatch_mark(records[-1], machine) for machine in ("owner", "server", "observer")]
@@ -760,7 +772,7 @@ def bad_network_dashes(report, count):
                 % (count, min(distances), max(distances)))
 
     yield from wait_seconds(2.0)
-    records = measurement_lines("Stopwatch")[-count:]
+    records = stopwatch_records("RootMotion")[-count:]
     for record in records:
         report.info("stopwatch: " + record)
     # A dash without a server mark is one the server never moved: the stock dash loses it when the packet with the
@@ -882,8 +894,9 @@ CLEAN_SERIES_DASHES = 10
 BAD_SERIES_DASHES = 50
 
 
-def dash_series(report, name, count):
-    """Dashes count times on the first client and returns one row of measurements per dash."""
+def movement_series(report, name, count, key, movement):
+    """Presses the key count times on the first client ("Q" for a dash, "SpaceBar" for a jump) and returns one row of
+    measurements per press."""
     first = client_worlds()[0]
     rows = []
     for index in range(count):
@@ -893,16 +906,23 @@ def dash_series(report, name, count):
                               20.0, "stamina to refill and the cooldown to end")
         start = on_server.get_actor_location()
         corrections_before = len(correction_jumps())
-        records_before = len(measurement_lines("Stopwatch"))
-        yield from hold(first, "Q", 0.1)
+        records_before = len(stopwatch_records(movement))
+        press(first, key)
+        pressed_at = time.monotonic()
+        highest = start.z
         # The server closes a stopwatch record 2 s after its first mark, and marks can be late by a resend.
-        yield from wait_seconds(3.2)
+        while time.monotonic() - pressed_at < 3.2:
+            if time.monotonic() - pressed_at > 0.1:
+                release(first, key)
+            highest = max(highest, on_server.get_actor_location().z)
+            yield
 
         jumps = correction_jumps()[corrections_before:]
-        records = measurement_lines("Stopwatch")[records_before:]
+        records = stopwatch_records(movement)[records_before:]
         rows.append(dict(
-            dash=index + 1,
+            press=index + 1,
             server_distance=distance_2d(start, on_server.get_actor_location()),
+            server_rise=highest - start.z,
             end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
             corrections=len(jumps),
             largest_jump=max(jumps, default=0.0),
@@ -910,7 +930,7 @@ def dash_series(report, name, count):
             owner=stopwatch_mark(records[-1], "owner") if records else None,
             server=stopwatch_mark(records[-1], "server") if records else None,
             observer=stopwatch_mark(records[-1], "observer") if records else None))
-    report.check("%s series: after every dash owner and server agree again" % name,
+    report.check("%s series: after every press owner and server agree again" % name,
                  all(row["end_error"] < 5.0 for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
     return rows
 
@@ -925,40 +945,50 @@ def report_series(report, name, rows):
     count = len(rows)
     started = [row for row in rows if row["started"]]
     moved = [row for row in rows if row["server"] is not None]
-    report.info("%s series: %d dashes pressed, %d started on the pressing client, %d moved by the server (%d%%)"
+    report.info("%s series: %d presses, %d started on the pressing client, %d moved by the server (%d%%)"
                 % (name, count, len(started), len(moved), round(100.0 * len(moved) / count)))
     report.info("%s series: server start after the key press: %s" % (name, describe([row["server"] for row in moved], "ms")))
     report.info("%s series: other client start after the key press: %s"
                 % (name, describe([row["observer"] for row in rows if row["observer"] is not None], "ms")))
-    report.info("%s series: dash distance on the server: %s" % (name, describe([row["server_distance"] for row in rows], "cm")))
-    report.info("%s series: position corrections per dash: %s; dashes with a jump over 50 cm: %d; largest jump %.0f cm"
+    report.info("%s series: distance covered on the server: %s" % (name, describe([row["server_distance"] for row in rows], "cm")))
+    report.info("%s series: height gained on the server: %s" % (name, describe([row["server_rise"] for row in rows], "cm")))
+    report.info("%s series: position corrections per press: %s; presses followed by a jump of position over 50 cm: %d; largest %.0f cm"
                 % (name, describe([row["corrections"] for row in rows], ""), len([row for row in rows if row["largest_jump"] > 50.0]),
                    max(row["largest_jump"] for row in rows)))
 
     os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
     path = os.path.join(SCREENSHOT_FOLDER, "series_%s.csv" % name)
-    columns = ["dash", "started", "owner", "server", "observer", "server_distance", "corrections", "largest_jump", "end_error"]
+    columns = ["press", "started", "owner", "server", "observer", "server_distance", "server_rise", "corrections", "largest_jump", "end_error"]
     with open(path, "w", encoding="utf-8") as table:
         table.write(",".join(columns) + "\n")
         for row in rows:
             table.write(",".join("" if row[column] is None else str(round(row[column], 1) if isinstance(row[column], float) else row[column])
                                  for column in columns) + "\n")
-    report.info("%s series: every dash is in %s" % (name, path.replace("\\", "/")))
+    report.info("%s series: every press is in %s" % (name, path.replace("\\", "/")))
 
 
-def scenario_series(report):
+def series_with_loss(report, key, movement, label):
+    """The series on a clean network and then with lag and evenly spread loss."""
     yield from start_play(report)
     first = client_worlds()[0]
 
-    rows = yield from dash_series(report, "clean", CLEAN_SERIES_DASHES)
-    report_series(report, "clean", rows)
+    rows = yield from movement_series(report, "clean %s" % label, CLEAN_SERIES_DASHES, key, movement)
+    report_series(report, "clean_%s" % label, rows)
 
     set_bad_network(first, BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT)
     yield from wait_seconds(4.0)
     report.info("first client: %d ms of lag each way, %d%% loss each way, measured ping %.0f ms"
                 % (BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT, ping_milliseconds(first)))
-    rows = yield from dash_series(report, "bad", BAD_SERIES_DASHES)
-    report_series(report, "bad", rows)
+    rows = yield from movement_series(report, "bad %s" % label, BAD_SERIES_DASHES, key, movement)
+    report_series(report, "bad_%s" % label, rows)
+
+
+def scenario_series(report):
+    yield from series_with_loss(report, "Q", "RootMotion", "dash")
+
+
+def scenario_jumps(report):
+    yield from series_with_loss(report, "SpaceBar", "LeftGround", "jump")
 
 
 # Loss in bursts: a starting point for the numbers, 50 ms without packets out of every 500 ms (10% of the time).
@@ -966,8 +996,8 @@ BURST_MILLISECONDS = 50
 BURST_PERIOD_SECONDS = 0.5
 
 
-def scenario_bursts(report):
-    """The dash series with lag and with packet loss in bursts instead of loss spread evenly."""
+def series_with_bursts(report, key, movement, label):
+    """The series with lag and with packet loss in bursts instead of loss spread evenly."""
     yield from start_play(report)
     first = client_worlds()[0]
     set_bad_network(first, BAD_LAG_MILLISECONDS, 0)
@@ -978,8 +1008,16 @@ def scenario_bursts(report):
     report.info("first client: %d ms of lag each way, no packets for %d ms out of every %.0f ms, measured ping %.0f ms"
                 % (BAD_LAG_MILLISECONDS, BURST_MILLISECONDS, BURST_PERIOD_SECONDS * 1000.0, ping_milliseconds(first)))
 
-    rows = yield from dash_series(report, "bursts", BAD_SERIES_DASHES)
-    report_series(report, "bursts", rows)
+    rows = yield from movement_series(report, "bursts %s" % label, BAD_SERIES_DASHES, key, movement)
+    report_series(report, "bursts_%s" % label, rows)
+
+
+def scenario_bursts(report):
+    yield from series_with_bursts(report, "Q", "RootMotion", "dash")
+
+
+def scenario_jump_bursts(report):
+    yield from series_with_bursts(report, "SpaceBar", "LeftGround", "jump")
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1056,5 +1094,5 @@ def scenario_refusal(report):
 
 
 SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series, "bursts": scenario_bursts,
-             "refusal": scenario_refusal}
+             "refusal": scenario_refusal, "jumps": scenario_jumps, "jumpbursts": scenario_jump_bursts}
 run(SCENARIOS[sys.argv[1] if len(sys.argv) > 1 else "all"])

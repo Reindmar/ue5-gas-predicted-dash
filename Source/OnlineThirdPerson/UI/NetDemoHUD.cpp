@@ -145,17 +145,17 @@ void ANetDemoHUD::DrawStopwatch(FNetDemoHudColumn& Column) const
 		return;
 	}
 
-	Column.Line(TEXT("STOPWATCH  key press -> dash starts on: the presser's client, the server, the other client"), TitleColor);
+	Column.Line(TEXT("STOPWATCH  a dash or a jump starts on: the presser's client, the server, the other client"), TitleColor);
 	if (Stopwatch->GetRecentRecords().IsEmpty())
 	{
-		Column.Line(TEXT("no dash yet"), DimColor);
+		Column.Line(TEXT("no dash or jump yet"), DimColor);
 	}
 	for (const FNetDemoStopwatchRecord& Record : Stopwatch->GetRecentRecords())
 	{
 		const bool bMine = PlayerController->PlayerState && Record.PlayerId == PlayerController->PlayerState->GetPlayerId();
 		Column.Line(FString::Printf(TEXT("%s %s:  client %s   server %s   other client %s"),
 			bMine ? TEXT("my") : TEXT("their"),
-			Record.InputTag.IsValid() ? *LastTagPart(Record.InputTag) : TEXT("movement"),
+			Record.InputTag.IsValid() ? *LastTagPart(Record.InputTag) : *Record.Movement.ToString(),
 			*Record.DescribeMark(Record.OwnerSeconds),
 			*Record.DescribeMark(Record.ServerSeconds),
 			*Record.DescribeMark(Record.ObserverSeconds)));
