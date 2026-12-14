@@ -22,17 +22,18 @@ class UNetDemoCharacterMovementComponent : public UCharacterMovementComponent
 
 public:
 	/**
-	 * Fired on every machine when this character starts or stops being moved by a Root Motion Source: on the owning
-	 * client when it predicts the move, on the server when it simulates the first such move, on other clients when
-	 * the replicated source starts to act. Static, so a listener hears all characters of all worlds of the process
-	 * (Play In Editor has several) and picks its own.
+	 * Fired on every machine when a Root Motion Source starts to move this character: on the owning client when it
+	 * predicts the move, on the server when it simulates the first such move, on other clients when the replicated
+	 * source starts to act. Static, so a listener hears all characters of all worlds of the process (Play In Editor
+	 * has several) and picks its own.
 	 */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRootMotionActiveChanged, const UNetDemoCharacterMovementComponent& /*Movement*/, bool /*bActive*/);
-	static FOnRootMotionActiveChanged OnRootMotionActiveChanged;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRootMotionStarted, const UNetDemoCharacterMovementComponent& /*Movement*/);
+	static FOnRootMotionStarted OnRootMotionStarted;
 
 	/**
-	 * Fired on the owning client after a correction from the server was applied and the unacknowledged moves were
-	 * replayed. JumpDistance is how far the character then stands from where it stood before the correction.
+	 * Fired on the owning client once per frame in which the server corrected the character's position, after the
+	 * unacknowledged moves were replayed. Corrections that arrive in one frame make one jump and one event.
+	 * JumpDistance is how far the character then stands from where it stood before.
 	 */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/, float /*JumpDistance*/);
 	static FOnPositionCorrected OnPositionCorrected;
@@ -86,8 +87,8 @@ private:
 	/** Server only: whether State.Sprinting is currently set on the ability system. */
 	uint8 bSprintTagPublished : 1 = false;
 
-	/** What OnRootMotionActiveChanged said last. */
-	uint8 bRootMotionReported : 1 = false;
+	/** Whether a Root Motion Source was moving the character at the last movement update. */
+	uint8 bRootMotionWasActive : 1 = false;
 
 	/** Owning client: a correction has arrived and its replay has not happened yet. */
 	uint8 bCorrectionPending : 1 = false;

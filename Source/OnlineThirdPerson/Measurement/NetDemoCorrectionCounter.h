@@ -7,7 +7,8 @@ class UNetDemoCharacterMovementComponent;
 
 /**
  * Counts the position corrections that the server sent to the local player's character in the last seconds, and writes
- * each one to the log with the distance the character jumped on screen.
+ * each one to the log with the distance the character jumped on screen. Corrections that arrive in the same frame
+ * make one jump and are counted once.
  * One instance per game world; only a client's instance ever hears about a correction, because the server corrects
  * nobody but owning clients. It only listens to the movement component, which does not know it exists.
  */

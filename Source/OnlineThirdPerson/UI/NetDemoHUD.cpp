@@ -152,7 +152,7 @@ void ANetDemoHUD::DrawStopwatch(FNetDemoHudColumn& Column) const
 	}
 	for (const FNetDemoStopwatchRecord& Record : Stopwatch->GetRecentRecords())
 	{
-		const bool bMine = Record.Player && Record.Player == PlayerController->PlayerState;
+		const bool bMine = PlayerController->PlayerState && Record.PlayerId == PlayerController->PlayerState->GetPlayerId();
 		Column.Line(FString::Printf(TEXT("%s %s:  client %s   server %s   other client %s"),
 			bMine ? TEXT("my") : TEXT("their"),
 			Record.InputTag.IsValid() ? *LastTagPart(Record.InputTag) : TEXT("movement"),

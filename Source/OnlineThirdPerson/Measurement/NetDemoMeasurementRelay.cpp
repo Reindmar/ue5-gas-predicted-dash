@@ -49,7 +49,9 @@ void ANetDemoMeasurementRelay::ServerReportOwnerMarks_Implementation(FGameplayTa
 
 void ANetDemoMeasurementRelay::ServerReportObserverMark_Implementation(ACharacter* Character, double MovementSeconds)
 {
-	if (Character)
+	// A client observes other players' characters only; about its own it reports through ServerReportOwnerMarks.
+	const APlayerController* Sender = Cast<APlayerController>(GetOwner());
+	if (Character && Sender && Character != Sender->GetCharacter())
 	{
 		GetWorld()->GetSubsystem<UNetDemoStopwatch>()->ReceiveObserverMark(*Character, MovementSeconds);
 	}

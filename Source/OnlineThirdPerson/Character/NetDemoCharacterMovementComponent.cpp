@@ -57,7 +57,7 @@ public:
 	}
 };
 
-UNetDemoCharacterMovementComponent::FOnRootMotionActiveChanged UNetDemoCharacterMovementComponent::OnRootMotionActiveChanged;
+UNetDemoCharacterMovementComponent::FOnRootMotionStarted UNetDemoCharacterMovementComponent::OnRootMotionStarted;
 UNetDemoCharacterMovementComponent::FOnPositionCorrected UNetDemoCharacterMovementComponent::OnPositionCorrected;
 
 void UNetDemoCharacterMovementComponent::SetSprintInput(bool bNewWantsToSprint)
@@ -159,11 +159,14 @@ void UNetDemoCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, c
 	}
 
 	// A replay after a correction runs old moves again; a Root Motion Source inside them is not a new start.
-	const bool bRootMotionActive = CurrentRootMotion.HasActiveRootMotionSources();
-	if (!CharacterOwner->bClientUpdating && bRootMotionActive != bRootMotionReported)
+	if (!CharacterOwner->bClientUpdating)
 	{
-		bRootMotionReported = bRootMotionActive;
-		OnRootMotionActiveChanged.Broadcast(*this, bRootMotionActive);
+		const bool bRootMotionActive = CurrentRootMotion.HasActiveRootMotionSources();
+		if (bRootMotionActive && !bRootMotionWasActive)
+		{
+			OnRootMotionStarted.Broadcast(*this);
+		}
+		bRootMotionWasActive = bRootMotionActive;
 	}
 
 	if (!CharacterOwner->HasAuthority())

@@ -3,8 +3,6 @@
 #include "GameplayTagContainer.h"
 #include "NetDemoStopwatchRecord.generated.h"
 
-class APlayerState;
-
 /**
  * One finished stopwatch record: the moment a key was pressed and the moments the movement it caused began on the pressing
  * client, on the server and on another client.
@@ -16,9 +14,9 @@ struct FNetDemoStopwatchRecord
 {
 	GENERATED_BODY()
 
-	/** Whose character moved. */
+	/** APlayerState::GetPlayerId of the player whose character moved. */
 	UPROPERTY()
-	TObjectPtr<APlayerState> Player;
+	int32 PlayerId = INDEX_NONE;
 
 	/** The input that was pressed; empty when the pressing client's report is missing. */
 	UPROPERTY()
