@@ -5,6 +5,7 @@ Run Tools/RunPieTest.bat with the editor closed. It starts the editor with this 
 prints the result lines and returns a non-zero exit code unless the run passed. "RunPieTest.bat badnet" plays the
 bad-network scenario instead: the first client gets lag and packet loss, and the checks are about ending up in agreement.
 "RunPieTest.bat series" measures a series of dashes, first on a clean network and then on the bad one, and prints a table.
+"RunPieTest.bat bursts" measures the same series with lag and with packet loss that comes in short bursts.
 
 Every check writes one log line that starts with "NetDemoTest:"; the last one is the overall result.
 
@@ -150,12 +151,16 @@ def log_file_path():
     return os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_log_dir()), "OnlineThirdPerson.log")
 
 
-def measurement_lines(kind):
-    """What the game itself measured: the LogNetDemo lines of one kind ("Stopwatch" or "Correction"), oldest first."""
+def log_lines_after(marker):
+    """The rest of every log line that contains the marker, oldest first."""
     unreal.SystemLibrary.execute_console_command(None, "FLUSHLOG")
-    marker = "LogNetDemo: %s: " % kind
     with open(log_file_path(), encoding="utf-8", errors="replace") as log_file:
         return [line.split(marker, 1)[1].strip() for line in log_file if marker in line]
+
+
+def measurement_lines(kind):
+    """What the game itself measured: the LogNetDemo lines of one kind ("Stopwatch" or "Correction"), oldest first."""
+    return log_lines_after("LogNetDemo: %s: " % kind)
 
 
 def stopwatch_mark(line, machine):
@@ -191,6 +196,23 @@ def set_bad_network(client_world, lag_milliseconds, loss_percent):
                     "NetEmulation.PktIncomingLoss %d" % loss_percent):
         unreal.SystemLibrary.execute_console_command(client_world, command)
     settle_seconds = 0.5 + 4.0 * lag_milliseconds / 1000.0
+
+
+# Called once per editor frame while a scenario runs: the way to keep something going in the background of a scenario.
+frame_hooks = []
+
+
+def start_loss_bursts(client_world, burst_milliseconds, period_seconds):
+    """From now on, once per period this client loses every packet in both directions for a moment.
+    The loss itself is the engine's own "net pktlossburst" command; this only repeats it."""
+    next_burst = [time.monotonic()]
+
+    def burst_when_due():
+        if time.monotonic() >= next_burst[0]:
+            next_burst[0] += period_seconds
+            unreal.SystemLibrary.execute_console_command(client_world, "net pktlossburst=%d" % burst_milliseconds)
+
+    frame_hooks.append(burst_when_due)
 
 
 def ping_milliseconds(client_world):
@@ -258,6 +280,7 @@ def run(scenario):
             yield from scenario(report)
         except Exception:
             report.check("scenario ran to the end", False, traceback.format_exc())
+        frame_hooks.clear()
         if level_editor.is_in_play_in_editor():
             level_editor.editor_request_end_play()
             yield from wait_until(lambda: not level_editor.is_in_play_in_editor(), 30.0, "Play to stop")
@@ -269,6 +292,8 @@ def run(scenario):
 
     def tick(delta_seconds):
         try:
+            for hook in list(frame_hooks):
+                hook()
             next(steps)
         except StopIteration:
             unreal.unregister_slate_post_tick_callback(handle)
@@ -935,5 +960,26 @@ def scenario_series(report):
     report_series(report, "bad", rows)
 
 
-SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series}
+# Loss in bursts: a starting point for the numbers, 50 ms without packets out of every 500 ms (10% of the time).
+BURST_MILLISECONDS = 50
+BURST_PERIOD_SECONDS = 0.5
+
+
+def scenario_bursts(report):
+    """The dash series with lag and with packet loss in bursts instead of loss spread evenly."""
+    yield from start_play(report)
+    first = client_worlds()[0]
+    set_bad_network(first, BAD_LAG_MILLISECONDS, 0)
+    start_loss_bursts(first, BURST_MILLISECONDS, BURST_PERIOD_SECONDS)
+    yield from wait_seconds(4.0)
+    bursts = log_lines_after("simulating packet loss burst")
+    report.check("the burst command reaches the client's net driver", len(bursts) >= 4, "bursts so far: %d" % len(bursts))
+    report.info("first client: %d ms of lag each way, no packets for %d ms out of every %.0f ms, measured ping %.0f ms"
+                % (BAD_LAG_MILLISECONDS, BURST_MILLISECONDS, BURST_PERIOD_SECONDS * 1000.0, ping_milliseconds(first)))
+
+    rows = yield from dash_series(report, "bursts", BAD_SERIES_DASHES)
+    report_series(report, "bursts", rows)
+
+
+SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series, "bursts": scenario_bursts}
 run(SCENARIOS[sys.argv[1] if len(sys.argv) > 1 else "all"])
