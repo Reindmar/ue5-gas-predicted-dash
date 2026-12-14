@@ -14,11 +14,11 @@ class UNetDemoAbilitySystemComponent;
 class UNetDemoCharacterMovementComponent;
 
 /**
- * Stopwatch of a movement (a dash, a jump): joins the key press and the starts of the movement on the pressing client, the
- * server and another client into one record. One instance per game world. A client's instance takes its marks and sends them to the
- * server through ANetDemoMeasurementRelay; the server's instance adds its own mark, logs the record and sends it back to
- * every client for the HUD. It only listens to events of the ability system and the movement component.
- * Players get their relay when they log in, so a seamless travel to another map would leave them without one.
+ * Stopwatch of a movement (a dash, a jump): joins the key press and the starts of the movement on the pressing client,
+ * the server and another client into one record. One instance per game world. A client's instance takes its marks and
+ * sends them to the server through ANetDemoMeasurementRelay; the server's instance adds its own mark, logs the record
+ * and sends it back to every client for the HUD. It only listens to events of the ability system and the movement
+ * component. Players get their relay when they log in, so a seamless travel would leave them without one.
  */
 UCLASS()
 class UNetDemoStopwatch : public UWorldSubsystem
@@ -60,11 +60,11 @@ private:
 	void HandleAbilityActivatedByInput(const UNetDemoAbilitySystemComponent& AbilitySystem, const FGameplayTag& InputTag);
 	void HandleRootMotionStarted(const UNetDemoCharacterMovementComponent& MovementComponent);
 	void HandleLeftGround(const UNetDemoCharacterMovementComponent& MovementComponent);
+	void HandlePostLogin(AGameModeBase* GameMode, APlayerController* NewPlayer);
+	void HandleLogout(AGameModeBase* GameMode, AController* Exiting);
 
 	/** Any machine: takes this machine's mark for a movement that has just begun and passes it on. */
 	void MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent, FName Movement);
-	void HandlePostLogin(AGameModeBase* GameMode, APlayerController* NewPlayer);
-	void HandleLogout(AGameModeBase* GameMode, AController* Exiting);
 
 	/** Server: the open record of this character and movement that a mark taken at MarkSeconds belongs to, or null. */
 	FNetDemoStopwatchRecord* FindOpenRecord(const ACharacter& Character, FName Movement, double MarkSeconds);

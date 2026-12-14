@@ -8,12 +8,10 @@ class UAbilitySystemComponent;
 
 /**
  * Ties character movement to the ability system: speed and the permission to move come from attributes and state tags,
- * the wish to sprint travels inside every move, and the server reports actual sprinting back as the State.Sprinting tag.
+ * the wish to sprint travels as a flag inside every move, and the server reports actual sprinting back as a tag.
  * Simulates on the owning client (prediction) and on the server (authority); other clients only read speed from it.
- * Because the sprint flag is part of the move itself, both sides apply it to the very same move; no separate RPC can
- * arrive early or late. What the flag cannot cover is the permission: tags and attributes reach the client by replication,
- * so when the server forbids sprinting (exhaustion, stun) the client keeps predicting the old speed for about one round
- * trip and is then corrected.
+ * It also announces, to whoever listens, when root motion starts, when the character leaves the ground and when
+ * the server corrects its position.
  */
 UCLASS()
 class UNetDemoCharacterMovementComponent : public UCharacterMovementComponent
@@ -48,12 +46,17 @@ public:
 
 	/**
 	 * Owning client only: says whether the player wants to sprint.
-	 * Reaches the server as a bit in each ServerMovePacked (unreliable). A lost move does not lose the request, because every
-	 * following move repeats the bit.
+	 * Reaches the server as a bit in each ServerMovePacked (unreliable). A lost move does not lose the request, because
+	 * every following move repeats the bit, and no separate RPC can arrive earlier or later than the move it belongs to.
 	 */
 	void SetSprintInput(bool bNewWantsToSprint);
 
-	/** True while the sprint request of the current move is granted by this machine's tags. */
+	/**
+	 * True while the sprint request of the current move is granted by this machine's tags.
+	 * For one move the request is the same on client and server; the tags are not. They reach the client by replication,
+	 * so after the server forbids sprinting (exhaustion, stun) the client predicts the old speed for about one round
+	 * trip and is then corrected.
+	 */
 	bool IsSprinting() const;
 
 	/** True while the ability system has one of MovementBlockedTags. */

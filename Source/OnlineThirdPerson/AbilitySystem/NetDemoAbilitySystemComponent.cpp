@@ -60,7 +60,7 @@ void UNetDemoAbilitySystemComponent::AbilityInputTagReleased(const FGameplayTag&
 		Spec.InputPressed = false;
 		if (Spec.IsActive())
 		{
-			// Held abilities end through WaitInputRelease, which listens for this event.
+			// A held ability hears about the release in InputReleased, a WaitInputRelease task through this event.
 			AbilitySpecInputReleased(Spec);
 			InvokeReplicatedEvent(EAbilityGenericReplicatedEvent::InputReleased, Spec.Handle, GetActivationPredictionKey(Spec));
 		}
