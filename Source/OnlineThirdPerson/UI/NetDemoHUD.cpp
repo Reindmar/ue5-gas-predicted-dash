@@ -14,6 +14,7 @@
 #include "Input/NetDemoInputConfig.h"
 #include "Measurement/NetDemoCorrectionCounter.h"
 #include "Measurement/NetDemoStopwatch.h"
+#include "NetDemoMode.h"
 
 namespace
 {
@@ -114,6 +115,9 @@ void ANetDemoHUD::DrawNetwork(FNetDemoHudColumn& Column) const
 	const UNetConnection* Connection = PlayerController ? PlayerController->GetNetConnection() : nullptr;
 	const UNetDemoCorrectionCounter* Corrections = GetWorld()->GetSubsystem<UNetDemoCorrectionCounter>();
 
+	Column.Line(NetDemoMode::SendsActivationInMoves()
+		? TEXT("MODE  after: the dash request also travels inside moves (netdemo.Mode 1)")
+		: TEXT("MODE  before: the dash request is a reliable RPC only (netdemo.Mode 0)"), TitleColor);
 	Column.Line(TEXT("NETWORK"), TitleColor);
 	Column.Line(FString::Printf(TEXT("ping %.0f ms   packets lost: in %.0f%%  out %.0f%%"),
 		PlayerState ? PlayerState->GetPingInMilliseconds() : 0.f,
