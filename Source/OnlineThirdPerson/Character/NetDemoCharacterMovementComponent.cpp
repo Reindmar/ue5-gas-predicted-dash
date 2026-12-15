@@ -4,7 +4,9 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/RootMotionSource.h"
 #include "NetDemoGameplayTags.h"
+#include "OnlineThirdPerson.h"
 
 /**
  * A saved move that also remembers the sprint request and the ability request it carries, so both are sent to the server
@@ -48,9 +50,51 @@ public:
 		return Flags;
 	}
 
+	/**
+	 * Called before each replayed move. The engine puts back the root motion a move was recorded with, but does nothing for
+	 * a move recorded without any: that move would inherit the root motion of the move before it, and PerformMovement drops
+	 * finished sources only outside replays. The replay would then go on dashing through every move made after the
+	 * dash. Here the dash ends where it ended when the move was recorded.
+	 */
+	virtual void PrepMoveFor(ACharacter* Character) override
+	{
+		if (!SavedRootMotion.HasActiveRootMotionSources())
+		{
+			EndEarlierRootMotion(*Character);
+		}
+		FSavedMove_Character::PrepMoveFor(Character);
+	}
+
 	FNetDemoMoveAbilityRequest AbilityRequest;
 
 private:
+	/** Removes the root motion of the move before this one and applies its finish velocity, as the original move did. */
+	void EndEarlierRootMotion(ACharacter& Character) const
+	{
+		UCharacterMovementComponent& Movement = *Character.GetCharacterMovement();
+		const FNetworkPredictionData_Client_Character* ClientData = Movement.GetPredictionData_Client_Character();
+
+		// Before the first replayed move the component still holds the root motion of the present, not of that moment.
+		// The move the server has just corrected is the one that came before.
+		const bool bFirstReplayedMove = ClientData->SavedMoves[0].Get() == this;
+		FRootMotionSourceGroup EarlierRootMotion;
+		if (!bFirstReplayedMove)
+		{
+			EarlierRootMotion = Movement.CurrentRootMotion;
+		}
+		else if (ClientData->LastAckedMove.IsValid())
+		{
+			EarlierRootMotion = ClientData->LastAckedMove->SavedRootMotion;
+		}
+
+		for (const TSharedPtr<FRootMotionSource>& Source : EarlierRootMotion.RootMotionSources)
+		{
+			Source->Status.SetFlag(ERootMotionSourceStatusFlags::MarkedForRemoval);
+		}
+		EarlierRootMotion.CleanUpInvalidRootMotion(DeltaTime, Character, Movement);
+		Movement.CurrentRootMotion.Clear();
+	}
+
 	uint8 bSavedWantsToSprint : 1 = false;
 };
 
@@ -89,6 +133,7 @@ struct FNetDemoNetworkMoveData final : public FCharacterNetworkMoveData
 			Ar << AbilityRequest.AbilityHandle;
 			AbilityRequest.PredictionKey.NetSerialize(Ar, PackageMap, bKeySerialized);
 			Ar << AbilityRequest.EventMagnitude;
+			Ar << AbilityRequest.StartTimeStamp;
 		}
 		return !Ar.IsError();
 	}
@@ -97,8 +142,8 @@ struct FNetDemoNetworkMoveData final : public FCharacterNetworkMoveData
 };
 
 /**
- * The three moves one packet can hold (the new one, one the client held back, an old important one), each able to hold
- * an ability request. The movement component owns one container: the owning client fills it before a packet is
+ * The moves one packet can hold, each able to hold an ability request: the engine's three (the new one, one the client
+ * held back, an old important one) and the repeated ones. The movement component owns one container: the owning client fills it before a packet is
  * written, the server reads every incoming packet into it.
  */
 struct FNetDemoNetworkMoveDataContainer final : public FCharacterNetworkMoveDataContainer
@@ -109,6 +154,33 @@ struct FNetDemoNetworkMoveDataContainer final : public FCharacterNetworkMoveData
 		PendingMoveData = &MoveData[1];
 		OldMoveData = &MoveData[2];
 	}
+
+	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap) override
+	{
+		if (!FCharacterNetworkMoveDataContainer::Serialize(CharacterMovement, Ar, PackageMap))
+		{
+			return false;
+		}
+
+		// SerializeInt cannot read a number above the limit, so a modified client cannot make the server allocate more.
+		uint32 NumRepeatedMoves = RepeatedMoves.Num();
+		Ar.SerializeInt(NumRepeatedMoves, MaxRepeatedMoves + 1);
+		RepeatedMoves.SetNum(NumRepeatedMoves);
+		for (FNetDemoNetworkMoveData& Move : RepeatedMoves)
+		{
+			if (!Move.Serialize(CharacterMovement, Ar, PackageMap, FCharacterNetworkMoveData::ENetworkMoveType::OldMove))
+			{
+				return false;
+			}
+		}
+		return !Ar.IsError();
+	}
+
+	/** About 80 ms of moves at 100 frames per second: longer than the 50 ms bursts of loss the project measures. */
+	static constexpr int32 MaxRepeatedMoves = 8;
+
+	/** Moves made right before the others in the packet, oldest first. */
+	TArray<FNetDemoNetworkMoveData, TInlineAllocator<MaxRepeatedMoves>> RepeatedMoves;
 
 private:
 	FNetDemoNetworkMoveData MoveData[3];
@@ -129,6 +201,12 @@ public:
 	}
 };
 
+namespace
+{
+	/** How long after the root motion has ended moves are still repeated: the character is sliding to a stop. */
+	constexpr double RepeatMovesTailSeconds = 0.3;
+}
+
 UNetDemoCharacterMovementComponent::FOnRootMotionStarted UNetDemoCharacterMovementComponent::OnRootMotionStarted;
 UNetDemoCharacterMovementComponent::FOnLeftGround UNetDemoCharacterMovementComponent::OnLeftGround;
 UNetDemoCharacterMovementComponent::FOnPositionCorrected UNetDemoCharacterMovementComponent::OnPositionCorrected;
@@ -147,18 +225,97 @@ void UNetDemoCharacterMovementComponent::SetSprintInput(bool bNewWantsToSprint)
 void UNetDemoCharacterMovementComponent::SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request)
 {
 	UnconfirmedAbilityRequest = Request;
+
+	// The same moment the engine gives a Root Motion Source applied now as its start: the end of the last move made.
+	UnconfirmedAbilityRequest.StartTimeStamp = GetPredictionData_Client_Character()->CurrentTimeStamp;
+	RepeatMovesUntilSeconds = GetWorld()->GetTimeSeconds() + RepeatMovesTailSeconds;
+}
+
+void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove,
+	const FSavedMove_Character* OldMove)
+{
+	auto& RepeatedMoves = static_cast<FNetDemoNetworkMoveDataContainer&>(*MoveDataContainer).RepeatedMoves;
+	RepeatedMoves.Reset();
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < RepeatMovesUntilSeconds)
+	{
+		if (CurrentRootMotion.HasActiveRootMotionSources())
+		{
+			RepeatMovesUntilSeconds = Now + RepeatMovesTailSeconds;
+		}
+
+		// The server cannot stand in for a lost move by a longer step of the next one. That works while the speed does
+		// not change, but where the dash ends one long step and two short ones finish in different places.
+		const TArray<FSavedMovePtr>& SavedMoves = GetPredictionData_Client_Character()->SavedMoves;
+		for (int32 Index = SavedMoves.Num() - 1; Index >= 0 && RepeatedMoves.Num() < FNetDemoNetworkMoveDataContainer::MaxRepeatedMoves; --Index)
+		{
+			const FSavedMove_Character* Move = SavedMoves[Index].Get();
+			if (Move == NewMove || Move == PendingMove)
+			{
+				continue;
+			}
+			if (Move->bOldTimeStampBeforeReset)
+			{
+				break;
+			}
+			FNetDemoNetworkMoveData& Repeated = RepeatedMoves.InsertDefaulted_GetRef(0);
+			Repeated.ClientFillNetworkMoveData(*Move, FCharacterNetworkMoveData::ENetworkMoveType::OldMove);
+
+			// The server compares positions after the newest move only; a zero here takes almost no room in the packet.
+			Repeated.Location = FVector::ZeroVector;
+		}
+	}
+
+	// The engine's own repeat of one old move is not needed next to ours, and it would be simulated out of order.
+	Super::CallServerMovePacked(NewMove, PendingMove, RepeatedMoves.IsEmpty() ? OldMove : nullptr);
+}
+
+void UNetDemoCharacterMovementComponent::ServerMove_HandleMoveData(const FCharacterNetworkMoveDataContainer& PacketMoves)
+{
+	if (HasValidData() && IsActive())
+	{
+		for (FNetDemoNetworkMoveData& Move : static_cast<FNetDemoNetworkMoveDataContainer&>(*MoveDataContainer).RepeatedMoves)
+		{
+			bool bTimeStampReset = false;
+			if (IsClientTimeStampValid(Move.TimeStamp, *GetPredictionData_Server_Character(), bTimeStampReset))
+			{
+				SetCurrentNetworkMoveData(&Move);
+				ServerMove_PerformMovement(Move);
+			}
+		}
+	}
+
+	Super::ServerMove_HandleMoveData(PacketMoves);
 }
 
 void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData)
 {
-	// The request is handed over before the move is simulated, so what the ability starts (a dash's root motion) already
-	// acts in this move. The time step of a move also covers the moves lost right before it, up to the engine's cap on
-	// one step. For a lost move of the dash itself that keeps the server's dash as long as the client's. For a move lost
-	// just before the dash it makes the server start the dash that much earlier than the client did; the RPC path has
-	// the same flaw.
-	const FNetDemoMoveAbilityRequest& Request = static_cast<const FNetDemoNetworkMoveData&>(MoveData).AbilityRequest;
-	if (Request.IsValid())
+	const FNetDemoNetworkMoveData& Move = static_cast<const FNetDemoNetworkMoveData&>(MoveData);
+	const FNetDemoMoveAbilityRequest& Request = Move.AbilityRequest;
+	const FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
+	bool bTimeStampReset = false;
+
+	// A move the engine is about to drop as outdated must not start anything either.
+	if (Request.IsValid() && IsClientTimeStampValid(Move.TimeStamp, ServerData, bTimeStampReset))
 	{
+		// The server simulates this move over all the time since the last move it has, which includes the moves lost in
+		// between. When the ability started inside that time, the part before the start is simulated first, on its own;
+		// otherwise a lost walking move would be dashed through. The client gains nothing by naming a wrong moment: the
+		// two parts together are never longer than the time its moves cover, which the engine checks as always.
+		if (Request.StartTimeStamp > ServerData.CurrentClientTimeStamp && Request.StartTimeStamp < Move.TimeStamp)
+		{
+			UE_LOG(LogNetDemo, Log, TEXT("Activation: moves were lost before key=%d, %.1f ms are simulated ahead of it"),
+				Request.PredictionKey.Current, (Request.StartTimeStamp - ServerData.CurrentClientTimeStamp) * 1000.f);
+
+			// "Old" moves are simulated without comparing the result to the client's position, which is known only for the whole.
+			FNetDemoNetworkMoveData MoveBeforeStart = Move;
+			MoveBeforeStart.NetworkMoveType = FCharacterNetworkMoveData::ENetworkMoveType::OldMove;
+			MoveBeforeStart.TimeStamp = Request.StartTimeStamp;
+			Super::ServerMove_PerformMovement(MoveBeforeStart);
+		}
+
+		// Handed over before the move is simulated, so the root motion the ability starts already acts in this move.
 		OnAbilityRequestReceived.ExecuteIfBound(Request);
 	}
 
@@ -173,6 +330,16 @@ void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharact
 	// repeating the request can stop.
 	const FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
 	const FNetDemoSavedMove* AnsweredMove = ClientData ? static_cast<const FNetDemoSavedMove*>(ClientData->LastAckedMove.Get()) : nullptr;
+
+	// While the server has a Root Motion Source, the engine takes only the vertical velocity out of a correction, trusting
+	// the source to set the rest. When the corrected move was the source's last, nothing sets it, and the replay would
+	// start from a standstill. The full velocity is in the same answer.
+	if (MoveResponse.bRootMotionSourceCorrection && MoveResponse.IsCorrection() && !MoveResponse.ClientAdjustment.bBaseRelativeVelocity
+		&& AnsweredMove && AnsweredMove->TimeStamp == MoveResponse.ClientAdjustment.TimeStamp)
+	{
+		Velocity = MoveResponse.ClientAdjustment.NewVel;
+	}
+
 	if (AnsweredMove && AnsweredMove->AbilityRequest.IsValid()
 		&& AnsweredMove->AbilityRequest.PredictionKey == UnconfirmedAbilityRequest.PredictionKey)
 	{

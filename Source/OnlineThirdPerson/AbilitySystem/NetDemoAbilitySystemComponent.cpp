@@ -2,17 +2,11 @@
 
 #include "AbilitySystem/NetDemoGameplayAbility.h"
 #include "Character/NetDemoCharacterMovementComponent.h"
+#include "NetDemoGameplayTags.h"
 #include "NetDemoMode.h"
-#include "OnlineThirdPerson.h"
 
 namespace
 {
-	/**
-	 * How many served requests the server remembers. Copies of one request stop coming within about a second (a round
-	 * trip plus the resend of a lost RPC), and no player starts eight abilities in that time.
-	 */
-	constexpr int32 MaxRememberedKeys = 8;
-
 	/** The prediction key of the activation in progress; input events of an active ability are filed under it. */
 	FPredictionKey GetActivationPredictionKey(const FGameplayAbilitySpec& Spec)
 	{
@@ -92,15 +86,21 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 	bool bActivated = false;
 	if (bStartsOnThisClient && Ability->CanActivateAbility(Spec.Handle, AbilityActorInfo.Get()) && Ability->MakeActivationPayload(*AbilityActorInfo, Payload))
 	{
+		UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
+		const bool bSendInMoves = Movement && NetDemoMode::SendsActivationInMoves() && Ability->ShouldSendActivationInMoves();
+		if (bSendInMoves)
+		{
+			// GAS has no way to leave the RPC out, so it goes with a note that tells the server to wait for the move.
+			Payload.InstigatorTags.AddTag(NetDemoTags::Request_InMoves);
+		}
+
 		// Activating "from an event" is the stock way to send data along: the engine then uses
 		// ServerTryActivateAbilityWithEventData, and the payload reaches ActivateAbility on both sides.
 		bActivated = TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &Payload, *this);
 
-		UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
-		if (bActivated && Movement && NetDemoMode::SendsActivationInMoves() && Ability->ShouldSendActivationInMoves())
+		if (bActivated && bSendInMoves)
 		{
-			// The RPC above has been sent as always: GAS has no way to leave it out. This copy is the fast one: it rides
-			// in the move that starts the ability and in the moves after it, so a lost packet delays it by about a frame.
+			// Rides in the move that starts the ability and in the moves after it: a lost packet delays it by about a frame.
 			FNetDemoMoveAbilityRequest Request;
 			Request.AbilityHandle = Spec.Handle;
 			Request.PredictionKey = GetActivationPredictionKey(Spec);
@@ -121,11 +121,13 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 
 void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request)
 {
-	// Logged only when a copy in a move is the first to arrive, which is when the RPC was lost or is held back.
-	if (!RecentlyServedKeys.Contains(Request.PredictionKey.Current))
+	// The client gives every activation a new prediction key, so a copy is recognised by its key and dropped, whatever the
+	// answer to the first one was.
+	if (Request.PredictionKey.Current == LastKeyServedFromMove)
 	{
-		UE_LOG(LogNetDemo, Log, TEXT("Activation: a request from a move is served before its RPC, key=%d"), Request.PredictionKey.Current);
+		return;
 	}
+	LastKeyServedFromMove = Request.PredictionKey.Current;
 
 	// The entry point the activation RPC ends in, so a request from a move passes the same checks and gets the same answer.
 	FGameplayEventData Payload;
@@ -136,20 +138,11 @@ void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDe
 void UNetDemoAbilitySystemComponent::InternalServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityToActivate, bool InputPressed,
 	const FPredictionKey& PredictionKey, const FGameplayEventData* TriggerEventData)
 {
-	// In the "after" mode one request reaches the server many times: as the RPC and inside several moves. The client
-	// gives every activation a new prediction key, so a copy is recognised by its key and dropped, whatever the answer
-	// to the first one was.
-	if (PredictionKey.IsValidKey())
+	// The RPC comes ahead of the moves in its packet and cannot say when the ability started. Serving it would start a dash
+	// at the last move the server has, too early if moves were lost since. The move with the same request is right behind.
+	if (TriggerEventData && TriggerEventData->InstigatorTags.HasTagExact(NetDemoTags::Request_InMoves))
 	{
-		if (RecentlyServedKeys.Contains(PredictionKey.Current))
-		{
-			return;
-		}
-		if (RecentlyServedKeys.Num() == MaxRememberedKeys)
-		{
-			RecentlyServedKeys.RemoveAt(0);
-		}
-		RecentlyServedKeys.Add(PredictionKey.Current);
+		return;
 	}
 
 	Super::InternalServerTryActivateAbility(AbilityToActivate, InputPressed, PredictionKey, TriggerEventData);

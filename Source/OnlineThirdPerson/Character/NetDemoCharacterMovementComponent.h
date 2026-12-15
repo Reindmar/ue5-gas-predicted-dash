@@ -10,14 +10,17 @@ class UAbilitySystemComponent;
 
 /**
  * An ability activation request that travels inside a character move. It holds what the activation RPC of GAS holds:
- * which ability, the client's prediction key, and one number of client data. Movement only carries it; what the
- * fields mean is the ability system's business.
+ * which ability, the client's prediction key, and one number of client data. Movement only carries these three; what
+ * they mean is the ability system's business. Movement itself adds the moment the ability started.
  */
 struct FNetDemoMoveAbilityRequest
 {
 	FGameplayAbilitySpecHandle AbilityHandle;
 	FPredictionKey PredictionKey;
 	float EventMagnitude = 0.f;
+
+	/** The client's movement clock (the time stamps of its moves) when the ability started. */
+	float StartTimeStamp = 0.f;
 
 	bool IsValid() const { return PredictionKey.IsValidKey(); }
 };
@@ -80,6 +83,19 @@ public:
 	void SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request);
 
 	/**
+	 * Owning client only: called by the engine to send a move (ServerMovePacked, unreliable). While a movement that came with
+	 * an ability request lasts, and for a moment after it, the packet also repeats the last few moves before the new one,
+	 * so a lost packet costs the server nothing: the next one brings the same moves again.
+	 */
+	virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove, const FSavedMove_Character* OldMove) override;
+
+	/**
+	 * Server only: called by the engine for each packet of moves. Simulates the repeated moves that were lost the first
+	 * time and skips the ones it already has, then lets the engine simulate the new ones.
+	 */
+	virtual void ServerMove_HandleMoveData(const FCharacterNetworkMoveDataContainer& PacketMoves) override;
+
+	/**
 	 * Server only: fired for every move from the owning client that carries a request, right before the server
 	 * simulates that move. One request arrives many times; telling the copies apart is the listener's job.
 	 */
@@ -89,14 +105,15 @@ public:
 	/**
 	 * Server only: called by the engine for each move read out of a packet from the owning client, up to three per
 	 * packet. Hands the move's ability request over, then lets the engine simulate the move. A lost packet simply never
-	 * gets here; the request comes with the next one.
+	 * gets here; the request comes with the next one, whose time step also covers the lost moves. If the ability started
+	 * somewhere inside that step, the step is cut there, so the server starts the ability when the client did.
 	 */
 	virtual void ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData) override;
 
 	/**
-	 * Owning client only: the server's answer to a move, an acknowledgement or a correction (unreliable). Stops the
-	 * repeating of the request once the answered move is one that carried it. If the answer is lost, the request
-	 * keeps travelling until a later answer arrives.
+	 * Owning client only: the server's answer to a move, an acknowledgement or a correction (unreliable). Completes what
+	 * the engine leaves out of a correction during root motion, and stops the repeating of the request once the answered
+	 * move is one that carried it. If the answer is lost, the request keeps travelling until a later answer arrives.
 	 */
 	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 
@@ -147,6 +164,9 @@ private:
 
 	/** Owning client: the request every new move takes along, until the server answers a move that carried it. */
 	FNetDemoMoveAbilityRequest UnconfirmedAbilityRequest;
+
+	/** Owning client: world time until which packets repeat recent moves. */
+	double RepeatMovesUntilSeconds = 0.0;
 
 	/** Storage for moves on their way to the server and back out of a packet; makes every move able to hold a request. */
 	TUniquePtr<FCharacterNetworkMoveDataContainer> MoveDataContainer;

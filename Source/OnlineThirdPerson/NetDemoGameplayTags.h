@@ -11,6 +11,8 @@ namespace NetDemoTags
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Dead);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Sprinting);
 
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Request_InMoves);
+
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Health_Depleted);
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Stamina_Depleted);
 }

@@ -9,8 +9,8 @@ struct FNetDemoMoveAbilityRequest;
  * Takes an input press all the way to ability activation on the owning client and on the server.
  * The two input functions are called by ANetDemoCharacter on the owning client only. From there on activation follows the
  * stock GAS path: the client predicts, a reliable RPC asks the server, the server confirms or rejects.
- * In the "after" mode (NetDemoMode) the request of an ability that asks for it also travels inside character moves;
- * the server serves the copy that arrives first and drops the rest.
+ * In the "after" mode (NetDemoMode) the request of an ability that asks for it travels inside character moves; the server
+ * serves the first copy that arrives in a move and leaves the RPC aside, because only a move says when the ability started.
  */
 UCLASS()
 class UNetDemoAbilitySystemComponent : public UAbilitySystemComponent
@@ -41,7 +41,7 @@ public:
 protected:
 	/**
 	 * Server only: where the engine brings a client's activation request, from the reliable RPC or, through
-	 * ServeActivationRequestFromMove, from a move. Serves a request once and drops its later copies.
+	 * ServeActivationRequestFromMove, from a move. Leaves aside an RPC whose request also comes in moves.
 	 */
 	virtual void InternalServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityToActivate, bool InputPressed, const FPredictionKey& PredictionKey,
 		const FGameplayEventData* TriggerEventData) override;
@@ -49,6 +49,6 @@ protected:
 private:
 	void ActivateFromInput(const FGameplayAbilitySpec& Spec, const FGameplayTag& InputTag);
 
-	/** Server: prediction keys of the client requests served most recently, oldest first. */
-	TArray<FPredictionKey::KeyType, TInlineAllocator<8>> RecentlyServedKeys;
+	/** Server: the prediction key of the last request served from a move. Moves carry one request at a time and repeat it. */
+	FPredictionKey::KeyType LastKeyServedFromMove = 0;
 };
