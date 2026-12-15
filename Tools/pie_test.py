@@ -20,6 +20,7 @@ reads top to bottom although it lasts many frames.
 """
 import math
 import os
+import random
 import re
 import statistics
 import sys
@@ -959,6 +960,9 @@ def movement_series(report, name, count, key, movement, running=False):
     running, and returns one row of measurements per press."""
     first = client_worlds()[0]
     rows = []
+    # One round of this loop lasts almost a whole number of burst periods. Without a random pause the key presses would
+    # keep the same distance from the bursts and miss the worst one, a burst right at the start of the dash.
+    pauses = random.Random(1)
     for index in range(count):
         mine, on_server, on_second = yield from lane_setup()
         # The client keeps its cooldown longer than the server on a bad network; a press made too early would not start.
@@ -969,6 +973,7 @@ def movement_series(report, name, count, key, movement, running=False):
         records_before = len(stopwatch_records(movement))
         step_cuts_before = len(measurement_lines("Activation"))
         yield from let_frames_settle()
+        yield from wait_seconds(pauses.uniform(0.0, BURST_PERIOD_SECONDS))
         if running:
             press(first, "W")
             yield from wait_seconds(0.3)

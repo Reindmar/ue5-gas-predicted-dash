@@ -325,7 +325,8 @@ void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, f
 
 	// The engine removes a finished source, and applies its finish velocity, only when the next move begins. A correction of
 	// the dash's last move would be sent in between: as one during root motion, from which the client takes no horizontal
-	// velocity. Finishing here changes nothing in the server's own movement and makes that correction an ordinary one.
+	// velocity. Finishing here makes that correction an ordinary one. For the server's own movement it is the same clamp a
+	// moment earlier, as long as the dash's speed limit is not below the jump speed, which it would then cut on the client only.
 	if (HasValidData() && CharacterOwner->HasAuthority() && CurrentRootMotion.HasActiveRootMotionSources())
 	{
 		CurrentRootMotion.CleanUpInvalidRootMotion(DeltaTime, *CharacterOwner, *this);
