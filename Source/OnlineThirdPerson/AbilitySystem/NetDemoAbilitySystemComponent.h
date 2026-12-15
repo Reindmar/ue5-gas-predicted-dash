@@ -3,10 +3,14 @@
 #include "AbilitySystemComponent.h"
 #include "NetDemoAbilitySystemComponent.generated.h"
 
+struct FNetDemoMoveAbilityRequest;
+
 /**
- * Turns a pressed or released input tag into ability activation.
+ * Takes an input press all the way to ability activation on the owning client and on the server.
  * The two input functions are called by ANetDemoCharacter on the owning client only. From there on activation follows the
  * stock GAS path: the client predicts, a reliable RPC asks the server, the server confirms or rejects.
+ * In the "after" mode (NetDemoMode) the request of an ability that asks for it also travels inside character moves;
+ * the server serves the copy that arrives first and drops the rest.
  */
 UCLASS()
 class UNetDemoAbilitySystemComponent : public UAbilitySystemComponent
@@ -27,6 +31,20 @@ public:
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
 
+	/**
+	 * Server only: an activation request that a client's move carried; called by the movement component right before
+	 * it simulates that move, once for every move that repeats the request. The request is a client's word and goes
+	 * through every check the activation RPC goes through.
+	 */
+	void ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request);
+
+protected:
+	virtual void InternalServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityToActivate, bool InputPressed, const FPredictionKey& PredictionKey,
+		const FGameplayEventData* TriggerEventData) override;
+
 private:
 	void ActivateFromInput(const FGameplayAbilitySpec& Spec, const FGameplayTag& InputTag);
+
+	/** Server: prediction keys of the client requests served most recently, oldest first. */
+	TArray<FPredictionKey::KeyType, TInlineAllocator<8>> RecentlyServedKeys;
 };
