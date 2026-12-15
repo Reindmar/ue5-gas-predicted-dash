@@ -15,7 +15,10 @@ struct FNetDemoEffectToApply
 	UPROPERTY(EditAnywhere, Category = "Effect")
 	TSubclassOf<UGameplayEffect> Effect;
 
-	/** Values for the effect's SetByCaller magnitudes, by tag. The effect logs an error for a tag it needs and does not get. */
+	/**
+	 * Values for the effect's SetByCaller magnitudes, by tag. The engine logs an error for a modifier whose value is missing,
+	 * but a missing duration becomes one second without a word.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Effect", meta = (Categories = "Data"))
 	TMap<FGameplayTag, float> Magnitudes;
 };
