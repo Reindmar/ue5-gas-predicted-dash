@@ -207,17 +207,12 @@ def settle():
 
 
 def place(client_world, x, y, yaw):
-    """Moves the client's character on the server (the client is then corrected) and turns its camera and its body.
-    The body is turned on both machines, because a dash without movement input goes where the body faces, and only after
-    the correction: the correction would turn the client's body back."""
-    mine = local_character(client_world)
-    on_server = same_character_in(server_world(), mine)
+    """Moves the client's character on the server (the client is then corrected) and turns its camera."""
+    on_server = same_character_in(server_world(), local_character(client_world))
     on_server.set_actor_location(unreal.Vector(x, y, on_server.get_actor_location().z), False, True)
     controller = unreal.GameplayStatics.get_player_controller(client_world, 0)
     controller.set_control_rotation(unreal.Rotator(pitch=0.0, yaw=yaw, roll=0.0))
     yield from settle()
-    for copy in (mine, on_server):
-        copy.set_actor_rotation(unreal.Rotator(pitch=0.0, yaw=yaw, roll=0.0), True)
 
 
 def set_bad_network(client_world, lag_milliseconds, loss_percent):
@@ -387,6 +382,15 @@ def lane_setup():
     return mine, same_character_in(server, mine), same_character_in(second, mine)
 
 
+def face_lane(client_world):
+    """Turns the body of the client's character along the lane: a dash without movement input goes where the body faces.
+    Call it right before the key press. A correction turns the body back to where it faced in the corrected move, and
+    when answers are lost, corrections of a teleport keep coming for a while."""
+    mine = local_character(client_world)
+    for copy in (mine, same_character_in(server_world(), mine)):
+        copy.set_actor_rotation(unreal.Rotator(pitch=0.0, yaw=LANE_YAW, roll=0.0), True)
+
+
 def check_positions_agree(report, name, mine, on_server, on_second):
     owner_error = distance_2d(mine.get_actor_location(), on_server.get_actor_location())
     other_error = distance_2d(on_second.get_actor_location(), on_server.get_actor_location())
@@ -437,6 +441,7 @@ def check_dash(report):
     yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
 
     start = on_server.get_actor_location()
+    face_lane(first)
     yield from hold(first, "Q", 0.1)
     report.check("dash: the owner shows the cooldown at once", has_tag(mine, "Cooldown.Dash"))
     owner_stamina = attribute_value(mine, "Stamina")
@@ -805,6 +810,7 @@ def bad_network_dashes(report, count):
         # Corrections are counted from here, so those caused by moving the character to the lane are left out.
         corrections_before = len(corrections())
         yield from let_frames_settle()
+        face_lane(first)
         yield from hold(first, "Q", 0.1)
         yield from wait_seconds(DASH_SECONDS + 0.75)
         yield from check_agreement(report, "dash %d" % index, first)
@@ -962,6 +968,8 @@ def movement_series(report, name, count, key, movement, running=False):
         if running:
             press(first, "W")
             yield from wait_seconds(0.3)
+        else:
+            face_lane(first)
         press(first, key)
         pressed_at = time.monotonic()
         highest = start.z
@@ -984,7 +992,8 @@ def movement_series(report, name, count, key, movement, running=False):
             press=index + 1,
             server_distance=distance_2d(start, on_server.get_actor_location()),
             server_rise=highest - start.z,
-            height_change=on_server.get_actor_location().z - start.z,
+            # Off the lane the character meets walls and the edge of the map, and the row measures them instead of the network.
+            on_lane=abs(on_server.get_actor_location().z - start.z) < 5.0 and abs(on_server.get_actor_location().y - LANE_START[1]) < 60.0,
             end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
             corrections=len(seen),
             in_window=len(in_window),
@@ -1003,8 +1012,7 @@ def movement_series(report, name, count, key, movement, running=False):
                  all(row["end_error"] < 5.0 for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
     # Without the key press in the record the window is unknown and the row would count no corrections in it.
     report.check("%s series: the stopwatch timed every press" % name, all(row["timed"] for row in rows))
-    # A character that went over the edge of the map would spoil every number of its row.
-    report.check("%s series: the character never left the floor" % name, all(abs(row["height_change"]) < 5.0 for row in rows))
+    report.check("%s series: the character never left the lane" % name, all(row["on_lane"] for row in rows))
     return rows
 
 
@@ -1123,6 +1131,7 @@ def refused_dash(report):
     start = mine.get_actor_location()
     server_start = on_server.get_actor_location()
     pressed_at = time.monotonic()
+    face_lane(first)
     press(first, "Q")
     farthest = 0.0
     back_after = None
