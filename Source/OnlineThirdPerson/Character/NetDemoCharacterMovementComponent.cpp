@@ -73,6 +73,13 @@ struct FNetDemoNetworkMoveData final : public FCharacterNetworkMoveData
 			return false;
 		}
 
+		// This struct is reused for every packet. Nothing read from an earlier packet may survive into this one, even
+		// when a modified client sets the flag and then sends a key marked as absent.
+		if (Ar.IsLoading())
+		{
+			AbilityRequest = FNetDemoMoveAbilityRequest();
+		}
+
 		// The flag already says whether a request follows, so a move without one does not grow by a single bit.
 		if (CompressedMoveFlags & FSavedMove_Character::FLAG_Custom_1)
 		{
@@ -83,17 +90,17 @@ struct FNetDemoNetworkMoveData final : public FCharacterNetworkMoveData
 			AbilityRequest.PredictionKey.NetSerialize(Ar, PackageMap, bKeySerialized);
 			Ar << AbilityRequest.EventMagnitude;
 		}
-		else
-		{
-			AbilityRequest = FNetDemoMoveAbilityRequest();
-		}
 		return !Ar.IsError();
 	}
 
 	FNetDemoMoveAbilityRequest AbilityRequest;
 };
 
-/** The three moves one packet can hold (new, delayed, old important), each able to hold an ability request. */
+/**
+ * The three moves one packet can hold (the new one, one the client held back, an old important one), each able to hold
+ * an ability request. The movement component owns one container: the owning client fills it before a packet is
+ * written, the server reads every incoming packet into it.
+ */
 struct FNetDemoNetworkMoveDataContainer final : public FCharacterNetworkMoveDataContainer
 {
 	FNetDemoNetworkMoveDataContainer()
@@ -144,11 +151,11 @@ void UNetDemoCharacterMovementComponent::SendAbilityRequestInMoves(const FNetDem
 
 void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData)
 {
-	// Server, once for each move read out of a packet: the newest move and the older ones the packet repeats.
 	// The request is handed over before the move is simulated, so what the ability starts (a dash's root motion) already
-	// acts in this move. The time step of a move also covers the moves lost right before it. For a lost move of the
-	// dash itself that keeps the server's dash as long as the client's. For a move lost just before the dash it makes
-	// the server start the dash that much earlier than the client did; the RPC path has the same flaw.
+	// acts in this move. The time step of a move also covers the moves lost right before it, up to the engine's cap on
+	// one step. For a lost move of the dash itself that keeps the server's dash as long as the client's. For a move lost
+	// just before the dash it makes the server start the dash that much earlier than the client did; the RPC path has
+	// the same flaw.
 	const FNetDemoMoveAbilityRequest& Request = static_cast<const FNetDemoNetworkMoveData&>(MoveData).AbilityRequest;
 	if (Request.IsValid())
 	{
@@ -162,8 +169,8 @@ void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharact
 {
 	Super::ClientHandleMoveResponse(MoveResponse);
 
-	// Owning client: the server's answer to a move, an acknowledgement or a correction. The server answers a move only
-	// after reading it, so once the answered move is one that carried the request, repeating the request can stop.
+	// The server answers a move only after reading it, so once the answered move is one that carried the request,
+	// repeating the request can stop.
 	const FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
 	const FNetDemoSavedMove* AnsweredMove = ClientData ? static_cast<const FNetDemoSavedMove*>(ClientData->LastAckedMove.Get()) : nullptr;
 	if (AnsweredMove && AnsweredMove->AbilityRequest.IsValid()

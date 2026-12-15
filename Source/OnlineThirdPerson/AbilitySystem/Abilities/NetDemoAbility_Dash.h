@@ -12,8 +12,9 @@
  * noticed, about one round trip later. By then the client's dash is over and its "ended" request waits right behind: the
  * server starts the dash and ends it in the same frame, takes the cost and the cooldown, moves nothing, and corrects the
  * client back to where the dash began.
- * "After" (netdemo.Mode 1): the request also rides in the character move that starts the dash. That move is repeated in
- * the following packets until the server has it, so the server starts the dash from the same move as the client.
+ * "After" (netdemo.Mode 1): the request also rides in the character move that starts the dash and in the moves after
+ * it, until the server has it. When a packet is lost, the server starts the dash from the next move that arrives, and
+ * that move's time step covers the lost one.
  */
 UCLASS(Abstract)
 class UNetDemoAbility_Dash : public UNetDemoGameplayAbility

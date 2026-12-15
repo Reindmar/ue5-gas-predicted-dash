@@ -100,7 +100,7 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 		if (bActivated && Movement && NetDemoMode::SendsActivationInMoves() && Ability->ShouldSendActivationInMoves())
 		{
 			// The RPC above has been sent as always: GAS has no way to leave it out. This copy is the fast one: it rides
-			// in the move that starts the ability and in the moves after it, so a lost packet delays it by one frame only.
+			// in the move that starts the ability and in the moves after it, so a lost packet delays it by about a frame.
 			FNetDemoMoveAbilityRequest Request;
 			Request.AbilityHandle = Spec.Handle;
 			Request.PredictionKey = GetActivationPredictionKey(Spec);

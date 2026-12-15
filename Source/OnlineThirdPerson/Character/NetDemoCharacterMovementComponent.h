@@ -74,7 +74,7 @@ public:
 	 * Owning client only: puts an ability activation request into the moves this client makes from now on, starting with
 	 * the first move the started ability can affect. Called by the ability system right after it started the ability locally.
 	 * Reaches the server inside ServerMovePacked (unreliable). Every new move repeats the request until the server
-	 * answers a move that carried it, so a lost packet costs one frame: the next packet brings the request again.
+	 * answers a move that carried it, so a lost packet delays the request only until the next move is sent, about a frame.
 	 */
 	void SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request);
 
@@ -85,7 +85,18 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnAbilityRequestReceived, const FNetDemoMoveAbilityRequest& /*Request*/);
 	FOnAbilityRequestReceived OnAbilityRequestReceived;
 
+	/**
+	 * Server only: called by the engine for each move read out of a packet from the owning client, up to three per
+	 * packet. Hands the move's ability request over, then lets the engine simulate the move. A lost packet simply never
+	 * gets here; the request comes with the next one.
+	 */
 	virtual void ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData) override;
+
+	/**
+	 * Owning client only: the server's answer to a move, an acknowledgement or a correction (unreliable). Stops the
+	 * repeating of the request once the answered move is one that carried it. If the answer is lost, the request
+	 * keeps travelling until a later answer arrives.
+	 */
 	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 
 	/**

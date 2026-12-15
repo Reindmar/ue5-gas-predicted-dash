@@ -39,6 +39,10 @@ public:
 	void ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request);
 
 protected:
+	/**
+	 * Server only: where the engine brings a client's activation request, from the reliable RPC or, through
+	 * ServeActivationRequestFromMove, from a move. Serves a request once and drops its later copies.
+	 */
 	virtual void InternalServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityToActivate, bool InputPressed, const FPredictionKey& PredictionKey,
 		const FGameplayEventData* TriggerEventData) override;
 
