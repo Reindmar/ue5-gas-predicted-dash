@@ -384,11 +384,15 @@ def lane_setup():
 
 def face_lane(client_world):
     """Turns the body of the client's character along the lane: a dash without movement input goes where the body faces.
-    Call it right before the key press. A correction turns the body back to where it faced in the corrected move, and
-    when answers are lost, corrections of a teleport keep coming for a while."""
+    Right before the key press, and until the turn has lasted a whole frame: the client's movement undoes it when it
+    combines a held-back move with the next one, and a late correction of the teleport undoes it too."""
     mine = local_character(client_world)
-    for copy in (mine, same_character_in(server_world(), mine)):
-        copy.set_actor_rotation(unreal.Rotator(pitch=0.0, yaw=LANE_YAW, roll=0.0), True)
+    facing = False
+    while not facing:
+        for copy in (mine, same_character_in(server_world(), mine)):
+            copy.set_actor_rotation(unreal.Rotator(pitch=0.0, yaw=LANE_YAW, roll=0.0), True)
+        yield
+        facing = abs(mine.get_actor_rotation().yaw - LANE_YAW) < 1.0
 
 
 def check_positions_agree(report, name, mine, on_server, on_second):
@@ -441,7 +445,7 @@ def check_dash(report):
     yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
 
     start = on_server.get_actor_location()
-    face_lane(first)
+    yield from face_lane(first)
     yield from hold(first, "Q", 0.1)
     report.check("dash: the owner shows the cooldown at once", has_tag(mine, "Cooldown.Dash"))
     owner_stamina = attribute_value(mine, "Stamina")
@@ -810,7 +814,7 @@ def bad_network_dashes(report, count):
         # Corrections are counted from here, so those caused by moving the character to the lane are left out.
         corrections_before = len(corrections())
         yield from let_frames_settle()
-        face_lane(first)
+        yield from face_lane(first)
         yield from hold(first, "Q", 0.1)
         yield from wait_seconds(DASH_SECONDS + 0.75)
         yield from check_agreement(report, "dash %d" % index, first)
@@ -969,7 +973,7 @@ def movement_series(report, name, count, key, movement, running=False):
             press(first, "W")
             yield from wait_seconds(0.3)
         else:
-            face_lane(first)
+            yield from face_lane(first)
         press(first, key)
         pressed_at = time.monotonic()
         highest = start.z
@@ -993,6 +997,7 @@ def movement_series(report, name, count, key, movement, running=False):
             server_distance=distance_2d(start, on_server.get_actor_location()),
             server_rise=highest - start.z,
             # Off the lane the character meets walls and the edge of the map, and the row measures them instead of the network.
+            end=on_server.get_actor_location(),
             on_lane=abs(on_server.get_actor_location().z - start.z) < 5.0 and abs(on_server.get_actor_location().y - LANE_START[1]) < 60.0,
             end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
             corrections=len(seen),
@@ -1012,7 +1017,9 @@ def movement_series(report, name, count, key, movement, running=False):
                  all(row["end_error"] < 5.0 for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
     # Without the key press in the record the window is unknown and the row would count no corrections in it.
     report.check("%s series: the stopwatch timed every press" % name, all(row["timed"] for row in rows))
-    report.check("%s series: the character never left the lane" % name, all(row["on_lane"] for row in rows))
+    report.check("%s series: the character never left the lane" % name, all(row["on_lane"] for row in rows),
+                 "off it ended presses: %s" % ["%d at (%.0f, %.0f, %.0f)" % (row["press"], row["end"].x, row["end"].y, row["end"].z)
+                                              for row in rows if not row["on_lane"]])
     return rows
 
 
@@ -1118,6 +1125,9 @@ def scenario_jump_bursts(report):
 
 REFUSED_DASHES = 5
 
+# A refusal on a clean network comes within about two frames, so the client gets no further than this is meant to notice.
+REFUSED_DASH_LEAST_DISTANCE = 8.0
+
 
 def refused_dash(report):
     """One dash the server refuses. Returns how far the client's character got (cm) and when it was back (ms after the press)."""
@@ -1130,8 +1140,8 @@ def refused_dash(report):
 
     start = mine.get_actor_location()
     server_start = on_server.get_actor_location()
+    yield from face_lane(first)
     pressed_at = time.monotonic()
-    face_lane(first)
     press(first, "Q")
     farthest = 0.0
     back_after = None
@@ -1144,7 +1154,7 @@ def refused_dash(report):
         # "Back" is the last return to the place the server never let the character leave.
         if away > 5.0:
             back_after = None
-        elif farthest > 20.0 and back_after is None:
+        elif farthest > REFUSED_DASH_LEAST_DISTANCE and back_after is None:
             back_after = (time.monotonic() - pressed_at) * 1000.0
         trace.append("%.0f:%.0f" % ((time.monotonic() - pressed_at) * 1000.0, away))
         yield
@@ -1160,7 +1170,7 @@ def refused_series(report, name, count):
         rows.append((yield from refused_dash(report)))
     report.check("%s refusal: the server never moves the character" % name, all(row["server_moved"] < 5.0 for row in rows))
     report.check("%s refusal: the client always starts the dash and always comes back" % name,
-                 all(row["farthest"] > 20.0 and row["back_after"] is not None for row in rows),
+                 all(row["farthest"] > REFUSED_DASH_LEAST_DISTANCE and row["back_after"] is not None for row in rows),
                  "farthest: %s" % [round(row["farthest"]) for row in rows])
     # One dash frame by frame, "milliseconds after the press : centimetres from the start", until it is back for good.
     first_row = rows[0]
