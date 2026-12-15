@@ -7,8 +7,8 @@
 #include "NetDemoGameplayTags.h"
 
 /**
- * A saved move that also remembers the sprint request, so the request is sent to the server and survives replays after
- * corrections. Saved moves exist only on the owning client.
+ * A saved move that also remembers the sprint request and the ability request it carries, so both are sent to the server
+ * and the sprint request survives replays after corrections. Saved moves exist only on the owning client.
  */
 class FNetDemoSavedMove final : public FSavedMove_Character
 {
@@ -17,6 +17,7 @@ public:
 	{
 		FSavedMove_Character::Clear();
 		bSavedWantsToSprint = false;
+		AbilityRequest = FNetDemoMoveAbilityRequest();
 	}
 
 	virtual void SetMoveFor(ACharacter* Character, float InDeltaTime, FVector const& NewAccel, FNetworkPredictionData_Client_Character& ClientData) override
@@ -25,9 +26,14 @@ public:
 
 		const UNetDemoCharacterMovementComponent* Movement = CastChecked<UNetDemoCharacterMovementComponent>(Character->GetCharacterMovement());
 		bSavedWantsToSprint = Movement->bWantsToSprint;
+		AbilityRequest = Movement->UnconfirmedAbilityRequest;
 	}
 
-	/** The base class refuses to combine moves whose flags differ, so a sprint change always starts a new move. */
+	/**
+	 * The base class refuses to combine moves whose flags differ, so a sprint change always starts a new move.
+	 * The second flag says that the move carries an ability request; FNetDemoNetworkMoveData reads it to know whether
+	 * the request follows in the packet.
+	 */
 	virtual uint8 GetCompressedFlags() const override
 	{
 		uint8 Flags = FSavedMove_Character::GetCompressedFlags();
@@ -35,11 +41,70 @@ public:
 		{
 			Flags |= FLAG_Custom_0;
 		}
+		if (AbilityRequest.IsValid())
+		{
+			Flags |= FLAG_Custom_1;
+		}
 		return Flags;
 	}
 
+	FNetDemoMoveAbilityRequest AbilityRequest;
+
 private:
 	uint8 bSavedWantsToSprint : 1 = false;
+};
+
+/**
+ * One move as it is written into a packet on the owning client and read out of it on the server: the engine's fields
+ * plus the ability request, when the move has one.
+ */
+struct FNetDemoNetworkMoveData final : public FCharacterNetworkMoveData
+{
+	virtual void ClientFillNetworkMoveData(const FSavedMove_Character& ClientMove, ENetworkMoveType MoveType) override
+	{
+		FCharacterNetworkMoveData::ClientFillNetworkMoveData(ClientMove, MoveType);
+		AbilityRequest = static_cast<const FNetDemoSavedMove&>(ClientMove).AbilityRequest;
+	}
+
+	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap, ENetworkMoveType MoveType) override
+	{
+		if (!FCharacterNetworkMoveData::Serialize(CharacterMovement, Ar, PackageMap, MoveType))
+		{
+			return false;
+		}
+
+		// The flag already says whether a request follows, so a move without one does not grow by a single bit.
+		if (CompressedMoveFlags & FSavedMove_Character::FLAG_Custom_1)
+		{
+			// The key is written by its own function, as in the activation RPC: on the server it also notes which
+			// connection the key came from, and the key is later confirmed to that connection only.
+			bool bKeySerialized = true;
+			Ar << AbilityRequest.AbilityHandle;
+			AbilityRequest.PredictionKey.NetSerialize(Ar, PackageMap, bKeySerialized);
+			Ar << AbilityRequest.EventMagnitude;
+		}
+		else
+		{
+			AbilityRequest = FNetDemoMoveAbilityRequest();
+		}
+		return !Ar.IsError();
+	}
+
+	FNetDemoMoveAbilityRequest AbilityRequest;
+};
+
+/** The three moves one packet can hold (new, delayed, old important), each able to hold an ability request. */
+struct FNetDemoNetworkMoveDataContainer final : public FCharacterNetworkMoveDataContainer
+{
+	FNetDemoNetworkMoveDataContainer()
+	{
+		NewMoveData = &MoveData[0];
+		PendingMoveData = &MoveData[1];
+		OldMoveData = &MoveData[2];
+	}
+
+private:
+	FNetDemoNetworkMoveData MoveData[3];
 };
 
 /** Owning client only: makes the movement component allocate FNetDemoSavedMove instead of the stock saved move. */
@@ -61,9 +126,51 @@ UNetDemoCharacterMovementComponent::FOnRootMotionStarted UNetDemoCharacterMoveme
 UNetDemoCharacterMovementComponent::FOnLeftGround UNetDemoCharacterMovementComponent::OnLeftGround;
 UNetDemoCharacterMovementComponent::FOnPositionCorrected UNetDemoCharacterMovementComponent::OnPositionCorrected;
 
+UNetDemoCharacterMovementComponent::UNetDemoCharacterMovementComponent()
+	: MoveDataContainer(MakeUnique<FNetDemoNetworkMoveDataContainer>())
+{
+	SetNetworkMoveDataContainer(*MoveDataContainer);
+}
+
 void UNetDemoCharacterMovementComponent::SetSprintInput(bool bNewWantsToSprint)
 {
 	bWantsToSprint = bNewWantsToSprint;
+}
+
+void UNetDemoCharacterMovementComponent::SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request)
+{
+	UnconfirmedAbilityRequest = Request;
+}
+
+void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData)
+{
+	// Server, once for each move read out of a packet: the newest move and the older ones the packet repeats.
+	// The request is handed over before the move is simulated, so what the ability starts (a dash's root motion) already
+	// acts in this move. The time step of a move also covers the moves lost right before it. For a lost move of the
+	// dash itself that keeps the server's dash as long as the client's. For a move lost just before the dash it makes
+	// the server start the dash that much earlier than the client did; the RPC path has the same flaw.
+	const FNetDemoMoveAbilityRequest& Request = static_cast<const FNetDemoNetworkMoveData&>(MoveData).AbilityRequest;
+	if (Request.IsValid())
+	{
+		OnAbilityRequestReceived.ExecuteIfBound(Request);
+	}
+
+	Super::ServerMove_PerformMovement(MoveData);
+}
+
+void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse)
+{
+	Super::ClientHandleMoveResponse(MoveResponse);
+
+	// Owning client: the server's answer to a move, an acknowledgement or a correction. The server answers a move only
+	// after reading it, so once the answered move is one that carried the request, repeating the request can stop.
+	const FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
+	const FNetDemoSavedMove* AnsweredMove = ClientData ? static_cast<const FNetDemoSavedMove*>(ClientData->LastAckedMove.Get()) : nullptr;
+	if (AnsweredMove && AnsweredMove->AbilityRequest.IsValid()
+		&& AnsweredMove->AbilityRequest.PredictionKey == UnconfirmedAbilityRequest.PredictionKey)
+	{
+		UnconfirmedAbilityRequest = FNetDemoMoveAbilityRequest();
+	}
 }
 
 bool UNetDemoCharacterMovementComponent::IsSprinting() const

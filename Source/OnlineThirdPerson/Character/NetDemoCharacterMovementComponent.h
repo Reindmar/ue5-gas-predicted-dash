@@ -1,14 +1,31 @@
 #pragma once
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayAbilitySpecHandle.h"
+#include "GameplayPrediction.h"
 #include "GameplayTagContainer.h"
 #include "NetDemoCharacterMovementComponent.generated.h"
 
 class UAbilitySystemComponent;
 
 /**
- * Ties character movement to the ability system: speed and the permission to move come from attributes and state tags,
- * the wish to sprint travels as a flag inside every move, and the server reports actual sprinting back as a tag.
+ * An ability activation request that travels inside a character move. It holds what the activation RPC of GAS holds:
+ * which ability, the client's prediction key, and one number of client data. Movement only carries it; what the
+ * fields mean is the ability system's business.
+ */
+struct FNetDemoMoveAbilityRequest
+{
+	FGameplayAbilitySpecHandle AbilityHandle;
+	FPredictionKey PredictionKey;
+	float EventMagnitude = 0.f;
+
+	bool IsValid() const { return PredictionKey.IsValidKey(); }
+};
+
+/**
+ * Ties character moves to the ability system: speed and the permission to move come from attributes and state tags,
+ * the wish to sprint travels as a flag inside every move, an ability activation request can travel inside a move, and
+ * the server reports actual sprinting back as a tag.
  * Simulates on the owning client (prediction) and on the server (authority); other clients only read speed from it.
  * It also announces, to whoever listens, when root motion starts, when the character leaves the ground and when
  * the server corrects its position.
@@ -19,6 +36,8 @@ class UNetDemoCharacterMovementComponent : public UCharacterMovementComponent
 	GENERATED_BODY()
 
 public:
+	UNetDemoCharacterMovementComponent();
+
 	/**
 	 * Fired on every machine when a Root Motion Source starts to move this character: on the owning client when it
 	 * predicts the move, on the server when it simulates the first such move, on other clients when the replicated
@@ -50,6 +69,24 @@ public:
 	 * every following move repeats the bit, and no separate RPC can arrive earlier or later than the move it belongs to.
 	 */
 	void SetSprintInput(bool bNewWantsToSprint);
+
+	/**
+	 * Owning client only: puts an ability activation request into the moves this client makes from now on, starting with
+	 * the first move the started ability can affect. Called by the ability system right after it started the ability locally.
+	 * Reaches the server inside ServerMovePacked (unreliable). Every new move repeats the request until the server
+	 * answers a move that carried it, so a lost packet costs one frame: the next packet brings the request again.
+	 */
+	void SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request);
+
+	/**
+	 * Server only: fired for every move from the owning client that carries a request, right before the server
+	 * simulates that move. One request arrives many times; telling the copies apart is the listener's job.
+	 */
+	DECLARE_DELEGATE_OneParam(FOnAbilityRequestReceived, const FNetDemoMoveAbilityRequest& /*Request*/);
+	FOnAbilityRequestReceived OnAbilityRequestReceived;
+
+	virtual void ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData) override;
+	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 
 	/**
 	 * True while the sprint request of the current move is granted by this machine's tags.
@@ -95,6 +132,12 @@ private:
 
 	/** The sprint request of the move being simulated: player input on the owning client, the move's flag on the server. */
 	uint8 bWantsToSprint : 1 = false;
+
+	/** Owning client: the request every new move takes along, until the server answers a move that carried it. */
+	FNetDemoMoveAbilityRequest UnconfirmedAbilityRequest;
+
+	/** Storage for moves on their way to the server and back out of a packet; makes every move able to hold a request. */
+	TUniquePtr<FCharacterNetworkMoveDataContainer> MoveDataContainer;
 
 	/** Server only: whether State.Sprinting is currently set on the ability system. */
 	uint8 bSprintTagPublished : 1 = false;
