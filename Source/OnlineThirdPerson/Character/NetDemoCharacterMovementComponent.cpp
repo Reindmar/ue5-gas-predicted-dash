@@ -243,7 +243,7 @@ bool UNetDemoCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 	if (bCorrectionPending)
 	{
 		bCorrectionPending = false;
-		OnPositionCorrected.Broadcast(*this, FVector::Dist(LocationBeforeCorrection, UpdatedComponent->GetComponentLocation()));
+		OnPositionCorrected.Broadcast(*this, FVector::Dist(LocationBeforeCorrection, UpdatedComponent->GetComponentLocation()), PendingCorrectionError);
 	}
 	return bResult;
 }
@@ -259,6 +259,9 @@ void UNetDemoCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPred
 		bCorrectionPending = true;
 		LocationBeforeCorrection = UpdatedComponent->GetComponentLocation();
 	}
+
+	// The engine has just made the corrected move the last acknowledged one; it still remembers where the client ended it.
+	PendingCorrectionError = ClientData.LastAckedMove.IsValid() ? FVector::Dist(ClientData.LastAckedMove->SavedLocation, NewLocation) : 0.f;
 
 	Super::OnClientCorrectionReceived(ClientData, TimeStamp, NewLocation, NewVelocity, NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase,
 		bBaseRelativePosition, ServerMovementMode, ServerGravityDirection);

@@ -58,9 +58,10 @@ public:
 	/**
 	 * Fired on the owning client once per frame in which the server corrected the character's position, after the
 	 * unacknowledged moves were replayed. Corrections that arrive in one frame make one jump and one event.
-	 * JumpDistance is how far the character then stands from where it stood before.
+	 * JumpDistance is how far the character then stands from where it stood before. ErrorDistance is how far apart client
+	 * and server were in the corrected move: the mistake the jump makes up for, so a longer jump is the replay's own fault.
 	 */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/, float /*JumpDistance*/);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/, float /*JumpDistance*/, float /*ErrorDistance*/);
 	static FOnPositionCorrected OnPositionCorrected;
 
 	/**
@@ -161,6 +162,9 @@ private:
 
 	/** Owning client: where the character stood when the pending correction arrived. */
 	FVector LocationBeforeCorrection = FVector::ZeroVector;
+
+	/** Owning client: how far client and server were apart in the corrected move. */
+	float PendingCorrectionError = 0.f;
 
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedAbilitySystem;
 };

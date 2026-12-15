@@ -346,7 +346,7 @@ ABILITIES = {
     "GA_Dash": dict(
         parent=unreal.NetDemoAbility_Dash, tags=["Ability.Action.Dash"], blocked_by=ACTION_BLOCKERS,
         cost="GE_Dash_Cost", cooldown="GE_Dash_Cooldown",
-        properties=dict(distance=600.0, duration=0.25, speed_limit_on_finish=500.0)),
+        properties=dict(distance=1500.0, duration=1.0, speed_limit_on_finish=500.0)),
     # Nothing blocks the sprint ability: it only holds the request, and the movement component grants or refuses it
     # (SPRINT_BLOCKERS below). Pressing the key while exhausted therefore works like holding it through exhaustion.
     "GA_Sprint": dict(parent=unreal.NetDemoAbility_Sprint, tags=["Ability.Action.Sprint"]),

@@ -4,7 +4,9 @@ rem   RunPieTest.bat          every ability on a clean network
 rem   RunPieTest.bat badnet   the same abilities with lag and packet loss on the first client
 rem   RunPieTest.bat series   a series of dashes on a clean and on a bad network, with a table of measurements
 rem   RunPieTest.bat bursts   the same series with lag and packet loss in short bursts
+rem   RunPieTest.bat runbursts   the burst series with dashes made while running
 rem   RunPieTest.bat refusal  dashes the server refuses: how far the client got and how soon it was back
+rem   RunPieTest.bat replay   corrections forced on moves without an error: the replay must not move the character
 rem   RunPieTest.bat jumps    the series for jumps, whose command travels inside the movement updates
 rem   RunPieTest.bat jumpbursts   the jump series with loss in bursts
 rem A second word "after" (RunPieTest.bat series after) plays the scenario with netdemo.Mode 1; without it the dash is the stock one.

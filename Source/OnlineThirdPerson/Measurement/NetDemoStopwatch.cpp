@@ -222,13 +222,14 @@ void UNetDemoStopwatch::FinishRecord(int32 RecordId)
 	const FNetDemoStopwatchRecord Record = OpenRecords[Index].Record;
 	OpenRecords.RemoveAt(Index);
 
-	UE_LOG(LogNetDemo, Log, TEXT("Stopwatch: player=%d movement=%s input=%s owner=%s server=%s observer=%s"),
+	UE_LOG(LogNetDemo, Log, TEXT("Stopwatch: player=%d movement=%s input=%s owner=%s server=%s observer=%s pressed=%.3f"),
 		Record.PlayerId,
 		*Record.Movement.ToString(),
 		*Record.InputTag.ToString(),
 		*Record.DescribeMark(Record.OwnerSeconds),
 		*Record.DescribeMark(Record.ServerSeconds),
-		*Record.DescribeMark(Record.ObserverSeconds));
+		*Record.DescribeMark(Record.ObserverSeconds),
+		Record.PressSeconds);
 
 	for (TActorIterator<ANetDemoMeasurementRelay> It(GetWorld()); It; ++It)
 	{
