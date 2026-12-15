@@ -114,9 +114,9 @@ public:
 	virtual void ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData) override;
 
 	/**
-	 * Owning client only: the server's answer to a move, an acknowledgement or a correction (unreliable). Completes what
-	 * the engine leaves out of a correction during root motion, and stops the repeating of the request once the answered
-	 * move is one that carried it. If the answer is lost, the request keeps travelling until a later answer arrives.
+	 * Owning client only: the server's answer to a move, an acknowledgement or a correction (unreliable). Stops the
+	 * repeating of the request once the answered move is one that carried it. If the answer is lost, the request
+	 * keeps travelling until a later answer arrives.
 	 */
 	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 
@@ -136,6 +136,17 @@ public:
 
 protected:
 	using Super::OnClientCorrectionReceived;
+	using Super::ServerMoveHandleClientError;
+
+	/**
+	 * Server only: compares the client's position after a move with the server's and prepares the answer, which the engine
+	 * sends at the end of the frame. Makes sure that of several moves in one frame the last one is answered.
+	 */
+	virtual void ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation,
+		FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode) override;
+
+	/** Simulates one received move on the server, or one replayed move on the owning client. The server also finishes root motion here. */
+	virtual void MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel) override;
 
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual void OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp, FVector NewLocation,

@@ -319,6 +319,41 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 	Super::ServerMove_PerformMovement(MoveData);
 }
 
+void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel)
+{
+	Super::MoveAutonomous(ClientTimeStamp, DeltaTime, CompressedFlags, NewAccel);
+
+	// The engine removes a finished source, and applies its finish velocity, only when the next move begins. A correction of
+	// the dash's last move would be sent in between: as one during root motion, from which the client takes no horizontal
+	// velocity. Finishing here changes nothing in the server's own movement and makes that correction an ordinary one.
+	if (HasValidData() && CharacterOwner->HasAuthority() && CurrentRootMotion.HasActiveRootMotionSources())
+	{
+		CurrentRootMotion.CleanUpInvalidRootMotion(DeltaTime, *CharacterOwner, *this);
+		if (!CurrentRootMotion.HasActiveRootMotionSources())
+		{
+			// Also forgets that a source was setting the velocity; with that flag left on, the character would never brake.
+			CurrentRootMotion.Clear();
+		}
+	}
+}
+
+void UNetDemoCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel,
+	const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode)
+{
+	// A correction carries the position after the corrected move but the root motion of the moment it is sent, at the end of
+	// the frame. The engine therefore means a second move in the same frame to replace the first one's correction, but it
+	// looks for "the same frame" by comparing this float with the world's time, a double, and the two almost never match.
+	// The client then got the position of one move with the dash time of the next. Forgetting the time lets the newer move through.
+	FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
+	if (ServerData.LastUpdateTime == static_cast<float>(GetWorld()->GetTimeSeconds()))
+	{
+		ServerData.LastUpdateTime = 0.f;
+	}
+
+	Super::ServerMoveHandleClientError(ClientTimeStamp, DeltaTime, Accel, RelativeClientLocation, ClientMovementBaseInterfaceData, ClientBaseBoneName,
+		ClientMovementMode);
+}
+
 void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse)
 {
 	Super::ClientHandleMoveResponse(MoveResponse);
@@ -327,16 +362,6 @@ void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharact
 	// repeating the request can stop.
 	const FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
 	const FNetDemoSavedMove* AnsweredMove = ClientData ? static_cast<const FNetDemoSavedMove*>(ClientData->LastAckedMove.Get()) : nullptr;
-
-	// While the server has a Root Motion Source, the engine takes only the vertical velocity out of a correction, trusting
-	// the source to set the rest. When the corrected move was the source's last, nothing sets it, and the replay would
-	// start from a standstill. The full velocity is in the same answer.
-	if (MoveResponse.bRootMotionSourceCorrection && MoveResponse.IsCorrection() && !MoveResponse.ClientAdjustment.bBaseRelativeVelocity
-		&& AnsweredMove && AnsweredMove->TimeStamp == MoveResponse.ClientAdjustment.TimeStamp)
-	{
-		Velocity = MoveResponse.ClientAdjustment.NewVel;
-		LastUpdateVelocity = Velocity;
-	}
 
 	if (AnsweredMove && AnsweredMove->AbilityRequest.IsValid()
 		&& AnsweredMove->AbilityRequest.PredictionKey == UnconfirmedAbilityRequest.PredictionKey)

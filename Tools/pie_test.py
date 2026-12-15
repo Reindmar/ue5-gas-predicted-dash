@@ -1201,7 +1201,7 @@ def scenario_refusal(report):
 # replays the whole dash again and again and must end every replay exactly where it already stood.
 # ----------------------------------------------------------------------------------------------------------------------
 
-REPLAYED_DASHES = 10
+REPLAYED_DASHES = 20
 
 
 def scenario_replay(report):
