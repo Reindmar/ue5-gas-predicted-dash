@@ -181,7 +181,9 @@ def create_input():
 
 EFFECT_FOLDER = ROOT + "/Effects"
 
-# duration: "instant", "infinite" or seconds.  period: seconds between executions of the modifiers (0 = not periodic).
+# duration: "instant", "infinite", seconds or a "Data." tag.  period: seconds between executions of the modifiers (0 = not periodic).
+# A number written as a "Data." tag is not fixed here: the ability that applies the effect gives it (SetByCaller), so one
+# effect serves every ability that damages, stuns, slows or cools down.
 # modifiers: (attribute, operation, value).  grants: tags the target owns while the effect is active.
 # ongoing_require / ongoing_ignore: the effect is switched off while the target lacks / has these tags.
 # cancels: active abilities with these tags are cancelled when the effect is applied.  single: re-applying refreshes
@@ -204,26 +206,22 @@ EFFECTS = {
     "GE_Stamina_Exhausted": dict(duration=2.0, grants=["State.Exhausted"], single=True),
 
     "GE_Dash_Cost": dict(duration="instant", modifiers=[("Stamina", "AddBase", -25.0)]),
-    "GE_Dash_Cooldown": dict(duration=2.0, grants=["Cooldown.Dash"]),
+
+    # The ability adds its own cooldown tag to each application, so this effect grants none.
+    "GE_Cooldown": dict(duration="Data.Duration"),
 
     # Damage goes through the Damage attribute, which the attribute set turns into a Health change.
-    "GE_Attack_Damage": dict(duration="instant", modifiers=[("Damage", "AddBase", 20.0)]),
-    "GE_Attack_Cooldown": dict(duration=0.8, grants=["Cooldown.Attack"]),
-    "GE_Death": dict(duration="infinite", grants=["State.Dead"]),
+    "GE_Damage": dict(duration="instant", modifiers=[("Damage", "AddBase", "Data.Damage")]),
+    "GE_Slow": dict(
+        duration="Data.Duration", modifiers=[("MoveSpeed", "MultiplyAdditive", "Data.Magnitude")], grants=["State.Slowed"], single=True),
 
-    "GE_SlowShot_Damage": dict(duration="instant", modifiers=[("Damage", "AddBase", 10.0)]),
-    "GE_SlowShot_Slow": dict(
-        duration=3.0, modifiers=[("MoveSpeed", "MultiplyAdditive", 0.5)], grants=["State.Slowed"], single=True),
-    "GE_SlowShot_Cooldown": dict(duration=4.0, grants=["Cooldown.SlowShot"]),
-
-    # State.Stunned stops movement and blocks abilities; whatever action is running is cancelled as well.
-    "GE_StunStrike_Stun": dict(duration=1.5, grants=["State.Stunned"], cancels=["Ability.Action"], single=True),
-    "GE_StunStrike_Cooldown": dict(duration=8.0, grants=["Cooldown.StunStrike"]),
+    # State.Stunned and State.Dead stop movement and block abilities; whatever action is running is cancelled as well.
+    "GE_Stun": dict(duration="Data.Duration", grants=["State.Stunned"], cancels=["Ability.Action"], single=True),
+    "GE_Death": dict(duration="infinite", grants=["State.Dead"], cancels=["Ability.Action"]),
 
     # Healing goes through the Healing attribute the same way damage goes through Damage: 5 ticks of 8.
     "GE_Regeneration_Heal": dict(
         duration=5.0, period=1.0, modifiers=[("Healing", "AddBase", 8.0)], grants=["State.Regenerating"], single=True),
-    "GE_Regeneration_Cooldown": dict(duration=10.0, grants=["Cooldown.Regeneration"]),
 }
 
 
@@ -232,9 +230,15 @@ def attribute_text(name):
             % (name, ATTRIBUTE_SET, name, ATTRIBUTE_SET))
 
 
+def magnitude_text(value):
+    """A fixed number, or a tag under which the applying ability gives the number."""
+    if isinstance(value, str):
+        return '(MagnitudeCalculationType=SetByCaller,SetByCallerMagnitude=(DataTag=(TagName="%s")))' % value
+    return "(MagnitudeCalculationType=ScalableFloat,ScalableFloatMagnitude=(Value=%f))" % value
+
+
 def magnitude(value):
-    return struct_from_text(unreal.GameplayEffectModifierMagnitude,
-                            "(MagnitudeCalculationType=ScalableFloat,ScalableFloatMagnitude=(Value=%f))" % value)
+    return struct_from_text(unreal.GameplayEffectModifierMagnitude, magnitude_text(value))
 
 
 def scalable(value):
@@ -271,8 +275,7 @@ def create_effect(name, duration, period=0.0, modifiers=(), grants=(), ongoing_r
 
     defaults.set_editor_property("modifiers", [
         struct_from_text(unreal.GameplayModifierInfo,
-                         "(Attribute=%s,ModifierOp=%s,ModifierMagnitude=(MagnitudeCalculationType=ScalableFloat,ScalableFloatMagnitude=(Value=%f)))"
-                         % (attribute_text(attribute), operation, value))
+                         "(Attribute=%s,ModifierOp=%s,ModifierMagnitude=%s)" % (attribute_text(attribute), operation, magnitude_text(value)))
         for attribute, operation, value in modifiers])
 
     defaults.set_editor_property("stacking_type", unreal.GameplayEffectStackingType.AGGREGATE_BY_TARGET if single
@@ -339,26 +342,28 @@ GAME_FOLDER = ROOT + "/Game"
 ACTION_BLOCKERS = ["State.Dead", "State.Stunned"]
 
 # parent: the C++ class.  tags: what the ability is, for effects that cancel abilities by tag.
-# blocked_by: owner tags that refuse activation.  cost / cooldown: effects applied when the ability commits.
+# blocked_by: owner tags that refuse activation.  cost: the effect applied when the ability commits.
+# cooldown: (tag the owner has meanwhile, seconds), applied with the shared GE_Cooldown.
 # trigger: the gameplay event that starts the ability on the server instead of input.
-# properties: the class's own settings; effects and montages are given by asset name.
+# properties: the class's own settings; effects and montages are given by asset name, an effect to apply as
+# (asset name, its numbers by tag).
 ABILITIES = {
     "GA_Dash": dict(
         parent=unreal.NetDemoAbility_Dash, tags=["Ability.Action.Dash"], blocked_by=ACTION_BLOCKERS,
-        cost="GE_Dash_Cost", cooldown="GE_Dash_Cooldown",
+        cost="GE_Dash_Cost", cooldown=("Cooldown.Dash", 2.0),
         properties=dict(distance=1500.0, duration=1.0, speed_limit_on_finish=500.0)),
     # Nothing blocks the sprint ability: it only holds the request, and the movement component grants or refuses it
     # (SPRINT_BLOCKERS below). Pressing the key while exhausted therefore works like holding it through exhaustion.
     "GA_Sprint": dict(parent=unreal.NetDemoAbility_Sprint, tags=["Ability.Action.Sprint"]),
     "GA_Exhaustion": dict(
         parent=unreal.NetDemoAbility_SelfEffects, tags=["Ability.Passive.Exhaustion"], trigger="Event.Stamina.Depleted",
-        properties=dict(effects_to_apply=["GE_Stamina_Exhausted"])),
+        properties=dict(effects_to_apply=[("GE_Stamina_Exhausted", {})])),
 
     "GA_Attack": dict(
         parent=unreal.NetDemoAbility_TraceAttack, tags=["Ability.Action.Attack"], blocked_by=ACTION_BLOCKERS,
-        cooldown="GE_Attack_Cooldown",
-        properties=dict(range=250.0, trace_radius=40.0, server_range_tolerance=200.0, target_effects=["GE_Attack_Damage"],
-                        action_duration=0.6, montage="AM_Attack")),
+        cooldown=("Cooldown.Attack", 0.8),
+        properties=dict(range=250.0, trace_radius=40.0, server_range_tolerance=200.0,
+                        target_effects=[("GE_Damage", {"Data.Damage": 20.0})], action_duration=0.6, montage="AM_Attack")),
     "GA_Death": dict(
         parent=unreal.NetDemoAbility_Death, tags=["Ability.Passive.Death"], trigger="Event.Health.Depleted",
         properties=dict(death_effect="GE_Death", respawn_delay=3.0)),
@@ -366,18 +371,20 @@ ABILITIES = {
     # The same attack class with other numbers and effects: a long thin line that slows, a short thick one that stuns.
     "GA_SlowShot": dict(
         parent=unreal.NetDemoAbility_TraceAttack, tags=["Ability.Action.SlowShot"], blocked_by=ACTION_BLOCKERS,
-        cooldown="GE_SlowShot_Cooldown",
+        cooldown=("Cooldown.SlowShot", 4.0),
         properties=dict(range=1500.0, trace_radius=20.0, server_range_tolerance=300.0,
-                        target_effects=["GE_SlowShot_Damage", "GE_SlowShot_Slow"], action_duration=0.5, montage="AM_SlowShot")),
+                        target_effects=[("GE_Damage", {"Data.Damage": 10.0}),
+                                        ("GE_Slow", {"Data.Duration": 3.0, "Data.Magnitude": 0.5})],
+                        action_duration=0.5, montage="AM_SlowShot")),
     "GA_StunStrike": dict(
         parent=unreal.NetDemoAbility_TraceAttack, tags=["Ability.Action.StunStrike"], blocked_by=ACTION_BLOCKERS,
-        cooldown="GE_StunStrike_Cooldown",
+        cooldown=("Cooldown.StunStrike", 8.0),
         properties=dict(range=250.0, trace_radius=40.0, server_range_tolerance=200.0,
-                        target_effects=["GE_StunStrike_Stun"], action_duration=0.8, montage="AM_StunStrike")),
+                        target_effects=[("GE_Stun", {"Data.Duration": 1.5})], action_duration=0.8, montage="AM_StunStrike")),
     "GA_Regeneration": dict(
         parent=unreal.NetDemoAbility_SelfEffects, tags=["Ability.Action.Regeneration"], blocked_by=ACTION_BLOCKERS,
-        cooldown="GE_Regeneration_Cooldown",
-        properties=dict(effects_to_apply=["GE_Regeneration_Heal"])),
+        cooldown=("Cooldown.Regeneration", 10.0),
+        properties=dict(effects_to_apply=[("GE_Regeneration_Heal", {})])),
 }
 
 # ability asset -> input tag ("" = started by a gameplay event, not by input)
@@ -400,7 +407,12 @@ def create_abilities(effect_classes, montages):
     named_assets = dict(effect_classes, **montages)
 
     def resolve(value):
-        """Replaces asset names with the assets: effect classes and montages."""
+        """Replaces asset names with the assets, and (effect name, numbers by tag) with an effect to apply."""
+        if isinstance(value, tuple):
+            effect_name, numbers = value
+            return struct_from_text(unreal.NetDemoEffectToApply, '(Effect="%s",Magnitudes=(%s))' % (
+                effect_classes[effect_name].get_path_name(),
+                ",".join('((TagName="%s"), %f)' % (tag_name, number) for tag_name, number in numbers.items())))
         if isinstance(value, str) and value in named_assets:
             return named_assets[value]
         if isinstance(value, list):
@@ -415,7 +427,10 @@ def create_abilities(effect_classes, montages):
         defaults.set_editor_property("ability_tags", tags(definition.get("tags", [])))
         defaults.set_editor_property("activation_blocked_tags", tags(definition.get("blocked_by", [])))
         defaults.set_editor_property("cost_gameplay_effect_class", resolve(definition.get("cost")))
-        defaults.set_editor_property("cooldown_gameplay_effect_class", resolve(definition.get("cooldown")))
+        cooldown_tag, cooldown_seconds = definition.get("cooldown", (None, 0.0))
+        defaults.set_editor_property("cooldown_gameplay_effect_class", effect_classes["GE_Cooldown"] if cooldown_tag else None)
+        defaults.set_editor_property("cooldown_tags", tags([cooldown_tag] if cooldown_tag else []))
+        defaults.set_editor_property("cooldown_duration", cooldown_seconds)
 
         trigger = definition.get("trigger")
         defaults.set_editor_property("ability_triggers", [] if not trigger else [

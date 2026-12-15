@@ -37,9 +37,9 @@ void UNetDemoAbility_TraceAttack::ActivateAbility(const FGameplayAbilitySpecHand
 	if (HasAuthority(&ActivationInfo) && Attacker && Target && CanHitTarget(*Attacker, *Target))
 	{
 		UAbilitySystemComponent* TargetAbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
-		for (const TSubclassOf<UGameplayEffect>& EffectClass : TargetEffects)
+		for (const FNetDemoEffectToApply& EffectToApply : TargetEffects)
 		{
-			const FGameplayEffectSpecHandle Spec = MakeOutgoingGameplayEffectSpec(Handle, ActorInfo, ActivationInfo, EffectClass, GetAbilityLevel(Handle, ActorInfo));
+			const FGameplayEffectSpecHandle Spec = MakeEffectSpec(EffectToApply, Handle, ActorInfo, ActivationInfo);
 			if (Spec.IsValid())
 			{
 				ActorInfo->AbilitySystemComponent->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetAbilitySystem);

@@ -4,7 +4,6 @@
 #include "NetDemoAbility_TraceAttack.generated.h"
 
 class UAnimMontage;
-class UGameplayEffect;
 
 /**
  * Attack along the aim line: the owning client finds the target, the server checks the claim and applies the effects.
@@ -55,7 +54,7 @@ private:
 
 	/** Applied by the server to the target, in this order. */
 	UPROPERTY(EditDefaultsOnly, Category = "Attack")
-	TArray<TSubclassOf<UGameplayEffect>> TargetEffects;
+	TArray<FNetDemoEffectToApply> TargetEffects;
 
 	/** How long the ability stays active. It cannot be activated again until then. */
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0.05", Units = "s"))

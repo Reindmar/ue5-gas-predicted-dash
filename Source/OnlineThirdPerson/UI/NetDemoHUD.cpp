@@ -204,6 +204,11 @@ void ANetDemoHUD::DrawEffects(FNetDemoHudColumn& Column, const UAbilitySystemCom
 		}
 
 		FString Text = AssetName(*Effect->Spec.Def);
+		if (!Effect->Spec.DynamicGrantedTags.IsEmpty())
+		{
+			// Every cooldown is the same effect; the tag tells whose it is.
+			Text += FString::Printf(TEXT(" (%s)"), *Effect->Spec.DynamicGrantedTags.ToStringSimple());
+		}
 		Text += Effect->GetDuration() > 0.f
 			? FString::Printf(TEXT("   %.1f of %.1f s left"), Effect->GetTimeRemaining(WorldTime), Effect->GetDuration())
 			: FString(TEXT("   until removed"));

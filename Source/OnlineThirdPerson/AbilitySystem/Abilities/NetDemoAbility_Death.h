@@ -26,7 +26,7 @@ private:
 	UFUNCTION()
 	void OnRespawnDelayFinished();
 
-	/** Grants State.Dead. Stays until the character is destroyed. */
+	/** Grants State.Dead and cancels whatever the character was doing. Stays until the character is destroyed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Death")
 	TSubclassOf<UGameplayEffect> DeathEffect;
 

@@ -11,11 +11,12 @@ void UNetDemoAbility_SelfEffects::ActivateAbility(const FGameplayAbilitySpecHand
 		return;
 	}
 
-	for (const TSubclassOf<UGameplayEffect>& EffectClass : EffectsToApply)
+	for (const FNetDemoEffectToApply& EffectToApply : EffectsToApply)
 	{
-		if (EffectClass)
+		const FGameplayEffectSpecHandle Spec = MakeEffectSpec(EffectToApply, Handle, ActorInfo, ActivationInfo);
+		if (Spec.IsValid())
 		{
-			ApplyGameplayEffectToOwner(Handle, ActorInfo, ActivationInfo, EffectClass.GetDefaultObject(), GetAbilityLevel(Handle, ActorInfo));
+			ApplyGameplayEffectSpecToOwner(Handle, ActorInfo, ActivationInfo, Spec);
 		}
 	}
 

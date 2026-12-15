@@ -3,8 +3,6 @@
 #include "AbilitySystem/NetDemoGameplayAbility.h"
 #include "NetDemoAbility_SelfEffects.generated.h"
 
-class UGameplayEffect;
-
 /**
  * Applies the configured gameplay effects to the ability's owner and ends.
  * Covers self buffs started by input (the owning client predicts the effects, the server confirms them) and reactions the
@@ -21,5 +19,5 @@ protected:
 
 private:
 	UPROPERTY(EditDefaultsOnly, Category = "Effects")
-	TArray<TSubclassOf<UGameplayEffect>> EffectsToApply;
+	TArray<FNetDemoEffectToApply> EffectsToApply;
 };

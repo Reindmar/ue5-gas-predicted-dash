@@ -1,7 +1,6 @@
 #include "AbilitySystem/Abilities/NetDemoAbility_Death.h"
 
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
-#include "AbilitySystemComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/GameModeBase.h"
@@ -30,10 +29,6 @@ void UNetDemoAbility_Death::ActivateAbility(const FGameplayAbilitySpecHandle Han
 	{
 		ApplyGameplayEffectToOwner(Handle, ActorInfo, ActivationInfo, DeathEffect.GetDefaultObject(), 1.f);
 	}
-
-	// Whatever the character was doing stops here. For abilities the owning client predicted, the server also tells
-	// that client to cancel them.
-	ActorInfo->AbilitySystemComponent->CancelAllAbilities(this);
 
 	UAbilityTask_WaitDelay* DelayTask = UAbilityTask_WaitDelay::WaitDelay(this, RespawnDelay);
 	DelayTask->OnFinish.AddDynamic(this, &UNetDemoAbility_Death::OnRespawnDelayFinished);
