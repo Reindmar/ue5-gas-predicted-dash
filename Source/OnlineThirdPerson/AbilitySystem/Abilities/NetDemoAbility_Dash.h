@@ -9,12 +9,12 @@
  * carries the direction the client chose. Other clients do not run the ability: they receive the replicated root motion task.
  * This is the stock way to build a movement ability with GAS, and the one whose behaviour on a bad network the project measures.
  * "Before" (netdemo.Mode 0): the request is a reliable RPC. If its packet is lost, it is resent only after the loss is
- * noticed, about one round trip later. By then the client's dash is over and its "ended" request waits right behind: the
- * server starts the dash and ends it in the same frame, takes the cost and the cooldown, moves nothing, and corrects the
- * client back to where the dash began.
- * "After" (netdemo.Mode 1): the request also rides in the character move that starts the dash and in the moves after
- * it, until the server has it. When a packet is lost, the server starts the dash from the next move that arrives, and
- * that move's time step covers the lost one.
+ * noticed, about one round trip later. Until then the server simulates the client's moves without the dash and pulls the
+ * client back; its own dash starts late and ends early, because the client reports the end of the dash when its own is over.
+ * "After" (netdemo.Mode 1): the request rides in the character move that starts the dash and in the moves after it,
+ * together with the client's time of the start, and the moves themselves are repeated while the dash lasts. Whatever
+ * packet arrives first, the server starts the dash at that time and walks through the same moves
+ * (UNetDemoCharacterMovementComponent).
  */
 UCLASS(Abstract)
 class UNetDemoAbility_Dash : public UNetDemoGameplayAbility

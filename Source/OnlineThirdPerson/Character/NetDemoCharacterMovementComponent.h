@@ -63,8 +63,10 @@ public:
 	 * unacknowledged moves were replayed. Corrections that arrive in one frame make one jump and one event.
 	 * JumpDistance is how far the character then stands from where it stood before. ErrorDistance is how far apart client
 	 * and server were in the corrected move: the mistake the jump makes up for, so a longer jump is the replay's own fault.
+	 * SecondsSinceMove is how long ago the client made that move: the answer is late by the ping.
 	 */
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/, float /*JumpDistance*/, float /*ErrorDistance*/);
+	DECLARE_MULTICAST_DELEGATE_FourParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/, float /*JumpDistance*/,
+		float /*ErrorDistance*/, float /*SecondsSinceMove*/);
 	static FOnPositionCorrected OnPositionCorrected;
 
 	/**
@@ -85,7 +87,8 @@ public:
 	/**
 	 * Owning client only: called by the engine to send a move (ServerMovePacked, unreliable). While a movement that came with
 	 * an ability request lasts, and for a moment after it, the packet also repeats the last few moves before the new one,
-	 * so a lost packet costs the server nothing: the next one brings the same moves again.
+	 * so the next packet that arrives brings the lost moves as well. Losing more moves in a row than a packet repeats (8)
+	 * still makes the server cover the gap with one long step, as it does in plain walking.
 	 */
 	virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove, const FSavedMove_Character* OldMove) override;
 
@@ -103,8 +106,8 @@ public:
 	FOnAbilityRequestReceived OnAbilityRequestReceived;
 
 	/**
-	 * Server only: called by the engine for each move read out of a packet from the owning client, up to three per
-	 * packet. Hands the move's ability request over, then lets the engine simulate the move. A lost packet simply never
+	 * Server only: called for each move read out of a packet from the owning client, by the engine for its own and by
+	 * ServerMove_HandleMoveData for the repeated ones. Hands the move's ability request over, then lets the engine simulate the move. A lost packet simply never
 	 * gets here; the request comes with the next one, whose time step also covers the lost moves. If the ability started
 	 * somewhere inside that step, the step is cut there, so the server starts the ability when the client did.
 	 */
@@ -185,6 +188,9 @@ private:
 
 	/** Owning client: how far client and server were apart in the corrected move. */
 	float PendingCorrectionError = 0.f;
+
+	/** Owning client: the time stamp of the corrected move. */
+	float PendingCorrectionTimeStamp = 0.f;
 
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedAbilitySystem;
 };

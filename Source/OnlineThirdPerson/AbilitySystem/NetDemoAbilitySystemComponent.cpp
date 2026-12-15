@@ -87,7 +87,9 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 	if (bStartsOnThisClient && Ability->CanActivateAbility(Spec.Handle, AbilityActorInfo.Get()) && Ability->MakeActivationPayload(*AbilityActorInfo, Payload))
 	{
 		UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
-		const bool bSendInMoves = Movement && NetDemoMode::SendsActivationInMoves() && Ability->ShouldSendActivationInMoves();
+		// The host of a listen server has nobody to send moves to.
+		const bool bSendInMoves = Movement && !IsOwnerActorAuthoritative() && NetDemoMode::SendsActivationInMoves()
+			&& Ability->ShouldSendActivationInMoves();
 		if (bSendInMoves)
 		{
 			// GAS has no way to leave the RPC out, so it goes with a note that tells the server to wait for the move.

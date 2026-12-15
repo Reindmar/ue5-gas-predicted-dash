@@ -273,16 +273,13 @@ void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_C
 
 void UNetDemoCharacterMovementComponent::ServerMove_HandleMoveData(const FCharacterNetworkMoveDataContainer& PacketMoves)
 {
-	if (HasValidData() && IsActive())
+	for (FNetDemoNetworkMoveData& Move : static_cast<FNetDemoNetworkMoveDataContainer&>(*MoveDataContainer).RepeatedMoves)
 	{
-		for (FNetDemoNetworkMoveData& Move : static_cast<FNetDemoNetworkMoveDataContainer&>(*MoveDataContainer).RepeatedMoves)
+		bool bTimeStampReset = false;
+		if (IsClientTimeStampValid(Move.TimeStamp, *GetPredictionData_Server_Character(), bTimeStampReset))
 		{
-			bool bTimeStampReset = false;
-			if (IsClientTimeStampValid(Move.TimeStamp, *GetPredictionData_Server_Character(), bTimeStampReset))
-			{
-				SetCurrentNetworkMoveData(&Move);
-				ServerMove_PerformMovement(Move);
-			}
+			SetCurrentNetworkMoveData(&Move);
+			ServerMove_PerformMovement(Move);
 		}
 	}
 
@@ -301,8 +298,8 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 	{
 		// The server simulates this move over all the time since the last move it has, which includes the moves lost in
 		// between. When the ability started inside that time, the part before the start is simulated first, on its own;
-		// otherwise a lost walking move would be dashed through. The client gains nothing by naming a wrong moment: the
-		// two parts together are never longer than the time its moves cover, which the engine checks as always.
+		// otherwise a lost walking move would be dashed through. A client gains nothing by naming a wrong moment: wherever
+		// the cut is, the two parts cover the same time the engine would have simulated in one step.
 		if (Request.StartTimeStamp > ServerData.CurrentClientTimeStamp && Request.StartTimeStamp < Move.TimeStamp)
 		{
 			UE_LOG(LogNetDemo, Log, TEXT("Activation: moves were lost before key=%d, %.1f ms are simulated ahead of it"),
@@ -338,6 +335,7 @@ void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharact
 		&& AnsweredMove && AnsweredMove->TimeStamp == MoveResponse.ClientAdjustment.TimeStamp)
 	{
 		Velocity = MoveResponse.ClientAdjustment.NewVel;
+		LastUpdateVelocity = Velocity;
 	}
 
 	if (AnsweredMove && AnsweredMove->AbilityRequest.IsValid()
@@ -410,7 +408,8 @@ bool UNetDemoCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 	if (bCorrectionPending)
 	{
 		bCorrectionPending = false;
-		OnPositionCorrected.Broadcast(*this, FVector::Dist(LocationBeforeCorrection, UpdatedComponent->GetComponentLocation()), PendingCorrectionError);
+		OnPositionCorrected.Broadcast(*this, FVector::Dist(LocationBeforeCorrection, UpdatedComponent->GetComponentLocation()), PendingCorrectionError,
+			GetPredictionData_Client_Character()->CurrentTimeStamp - PendingCorrectionTimeStamp);
 	}
 	return bResult;
 }
@@ -429,6 +428,7 @@ void UNetDemoCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPred
 
 	// The engine has just made the corrected move the last acknowledged one; it still remembers where the client ended it.
 	PendingCorrectionError = ClientData.LastAckedMove.IsValid() ? FVector::Dist(ClientData.LastAckedMove->SavedLocation, NewLocation) : 0.f;
+	PendingCorrectionTimeStamp = TimeStamp;
 
 	Super::OnClientCorrectionReceived(ClientData, TimeStamp, NewLocation, NewVelocity, NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase,
 		bBaseRelativePosition, ServerMovementMode, ServerGravityDirection);

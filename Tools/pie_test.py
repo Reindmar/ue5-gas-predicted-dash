@@ -193,7 +193,8 @@ DASH_SECONDS = dash_setting("duration")
 # After its full distance the character still slides to a stop, and a dash ends with a whole frame.
 DASH_LONGEST_DISTANCE = DASH_DISTANCE + 120.0
 
-# A correction belongs to a dash when it arrives between the key press and this long after the dash's end.
+# A correction belongs to a dash when the corrected move was made between the key press and this long after the dash's end.
+# The moment of the move counts and not the arrival of the correction, which is later by the ping.
 DASH_WINDOW_TAIL_SECONDS = 0.3
 
 
@@ -782,13 +783,13 @@ def check_agreement(report, name, client_world):
 
 def corrections():
     """All position corrections the game has logged so far: the jump on screen and the server's disagreement it made up
-    for (both cm), and the moment it arrived (the PC's clock, seconds)."""
-    found = [re.search(r"jump=([0-9.]+) cm error=([0-9.]+) cm at=([0-9.]+)", line) for line in measurement_lines("Correction")]
-    return [dict(jump=float(match.group(1)), error=float(match.group(2)), at=float(match.group(3))) for match in found]
+    for (both cm), and the moment the client had made the corrected move (the PC's clock, seconds)."""
+    found = [re.search(r"jump=([0-9.]+) cm error=([0-9.]+) cm moved=([0-9.]+)", line) for line in measurement_lines("Correction")]
+    return [dict(jump=float(match.group(1)), error=float(match.group(2)), moved=float(match.group(3))) for match in found]
 
 
 def dash_window(record):
-    """The first and the last moment at which a correction counts as caused by the dash of this stopwatch record."""
+    """The moves made between these two moments belong to the dash of this stopwatch record."""
     pressed = float(re.search(r"pressed=([0-9.]+)", record).group(1))
     return pressed, pressed + DASH_SECONDS + DASH_WINDOW_TAIL_SECONDS
 
@@ -956,7 +957,7 @@ def movement_series(report, name, count, key, movement, running=False):
         start = on_server.get_actor_location()
         corrections_before = len(corrections())
         records_before = len(stopwatch_records(movement))
-        from_moves_before = len(measurement_lines("Activation"))
+        step_cuts_before = len(measurement_lines("Activation"))
         yield from let_frames_settle()
         if running:
             press(first, "W")
@@ -978,7 +979,7 @@ def movement_series(report, name, count, key, movement, running=False):
         # echo. In a running series it can also come from plain running. Either way it is counted apart, not hidden.
         window = dash_window(records[-1]) if records and movement == "RootMotion" else (0.0, 0.0)
         seen = corrections()[corrections_before:]
-        in_window = [correction for correction in seen if window[0] <= correction["at"] <= window[1]]
+        in_window = [correction for correction in seen if window[0] <= correction["moved"] <= window[1]]
         rows.append(dict(
             press=index + 1,
             server_distance=distance_2d(start, on_server.get_actor_location()),
@@ -992,13 +993,16 @@ def movement_series(report, name, count, key, movement, running=False):
             # How much longer a jump was than the disagreement it made up for: what the replay added by itself.
             replay_excess=max((correction["jump"] - correction["error"] for correction in seen), default=0.0),
             started=bool(records),
-            # The server logs a line when it starts an ability from the request in a move because that came before the RPC.
-            from_move=len(measurement_lines("Activation")) > from_moves_before,
+            timed=movement != "RootMotion" or window[0] > 0.0,
+            # The server logs a line when moves before the dash were lost and it had to find the start inside a longer step.
+            step_cut=len(measurement_lines("Activation")) > step_cuts_before,
             owner=stopwatch_mark(records[-1], "owner") if records else None,
             server=stopwatch_mark(records[-1], "server") if records else None,
             observer=stopwatch_mark(records[-1], "observer") if records else None))
     report.check("%s series: after every press owner and server agree again" % name,
                  all(row["end_error"] < 5.0 for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
+    # Without the key press in the record the window is unknown and the row would count no corrections in it.
+    report.check("%s series: the stopwatch timed every press" % name, all(row["timed"] for row in rows))
     # A character that went over the edge of the map would spoil every number of its row.
     report.check("%s series: the character never left the floor" % name, all(abs(row["height_change"]) < 5.0 for row in rows))
     return rows
@@ -1016,8 +1020,8 @@ def report_series(report, name, rows):
     moved = [row for row in rows if row["server"] is not None]
     report.info("%s series: %d presses, %d started on the pressing client, %d moved by the server (%d%%)"
                 % (name, count, len(started), len(moved), round(100.0 * len(moved) / count)))
-    report.info("%s series: presses the server started from the request in a move, ahead of the RPC: %d"
-                % (name, len([row for row in rows if row["from_move"]])))
+    report.info("%s series: presses where moves before the start were lost for good and the server cut its step: %d"
+                % (name, len([row for row in rows if row["step_cut"]])))
     report.info("%s series: server start after the key press: %s" % (name, describe([row["server"] for row in moved], "ms")))
     report.info("%s series: other client start after the key press: %s"
                 % (name, describe([row["observer"] for row in rows if row["observer"] is not None], "ms")))
@@ -1033,7 +1037,7 @@ def report_series(report, name, rows):
 
     os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
     path = os.path.join(SCREENSHOT_FOLDER, "series_%s_%s.csv" % (name, MODE))
-    columns = ["press", "started", "from_move", "owner", "server", "observer", "server_distance", "server_rise", "corrections", "in_window",
+    columns = ["press", "started", "step_cut", "owner", "server", "observer", "server_distance", "server_rise", "corrections", "in_window",
                "largest_jump", "largest_error", "replay_excess", "end_error"]
     with open(path, "w", encoding="utf-8") as table:
         table.write(",".join(columns) + "\n")
