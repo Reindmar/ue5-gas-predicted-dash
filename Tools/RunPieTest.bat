@@ -7,11 +7,12 @@ rem   RunPieTest.bat bursts   the same series with lag and packet loss in short 
 rem   RunPieTest.bat refusal  dashes the server refuses: how far the client got and how soon it was back
 rem   RunPieTest.bat jumps    the series for jumps, whose command travels inside the movement updates
 rem   RunPieTest.bat jumpbursts   the jump series with loss in bursts
+rem A second word "after" (RunPieTest.bat series after) plays the scenario with netdemo.Mode 1; without it the dash is the stock one.
 rem Exit code 0 only when the run passed.
 setlocal
 set ENGINE=C:\Program Files\Epic Games\UE_5.8\Engine
 set LOG=%~dp0..\Saved\Logs\PieTest.log
-"%ENGINE%\Binaries\Win64\UnrealEditor.exe" "%~dp0..\OnlineThirdPerson.uproject" -EnablePlugins=PythonScriptPlugin -unattended -nosplash -ExecCmds="py %~dp0pie_test.py %1" -abslog="%LOG%"
+"%ENGINE%\Binaries\Win64\UnrealEditor.exe" "%~dp0..\OnlineThirdPerson.uproject" -EnablePlugins=PythonScriptPlugin -unattended -nosplash -ExecCmds="py %~dp0pie_test.py %1 %2" -abslog="%LOG%"
 findstr /C:"NetDemoTest:" "%LOG%"
 findstr /C:"NetDemoTest: RESULT PASS" "%LOG%" >nul
 exit /b %ERRORLEVEL%

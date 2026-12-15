@@ -8,6 +8,8 @@ bad-network scenario instead: the first client gets lag and packet loss, and the
 "RunPieTest.bat bursts" measures the same series with lag and with packet loss that comes in short bursts.
 "RunPieTest.bat refusal" makes the server refuse dashes and measures how far the client got and how soon it was back.
 "RunPieTest.bat jumps" and "RunPieTest.bat jumpbursts" measure jumps the way "series" and "bursts" measure dashes.
+A second word "after", as in "RunPieTest.bat series after", plays the scenario with netdemo.Mode 1: the dash's activation
+request also travels inside the character moves. Without it the dash is the stock one (netdemo.Mode 0).
 
 Every check writes one log line that starts with "NetDemoTest:"; the last one is the overall result.
 
@@ -27,6 +29,8 @@ import unreal
 PREFIX = "NetDemoTest: "
 ATTRIBUTE_SET = "/Script/OnlineThirdPerson.NetDemoAttributeSet"
 SCREENSHOT_FOLDER = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "PieTest")
+# Which of the two dashes is played: "before" (stock GAS) or "after" (the activation request also travels in moves).
+MODE = "after" if len(sys.argv) > 2 and sys.argv[2] == "after" else "before"
 
 level_editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 
@@ -222,6 +226,13 @@ def start_loss_bursts(client_world, burst_milliseconds, period_seconds):
     frame_hooks.append(burst_when_due)
 
 
+def let_frames_settle():
+    """Reading the log stalls the editor for one long frame, and a long frame is a long move. If the packet with that
+    move were then lost, the server would simulate the next move, the first one of the dash, over all that time.
+    A pause puts ordinary frames between the reading and the key press."""
+    yield from wait_seconds(0.3)
+
+
 def ping_milliseconds(client_world):
     state = local_character(client_world).get_editor_property("player_state")
     return state.get_ping_in_milliseconds()
@@ -275,7 +286,9 @@ def start_play(report):
                           30.0, "both characters to exist on every machine")
     # Lets the first replication of attributes and abilities arrive.
     yield from wait_seconds(1.0)
-    report.info("play started: server and %d clients" % len(client_worlds()))
+    # One console variable for the whole editor process, so it covers the server and both clients.
+    unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.Mode %d" % (1 if MODE == "after" else 0))
+    report.info("play started: server and %d clients, dash mode: %s" % (len(client_worlds()), MODE))
 
 
 def run(scenario):
@@ -759,6 +772,7 @@ def bad_network_dashes(report, count):
         start = on_server.get_actor_location()
         # Corrections are counted from here, so those caused by moving the character to the lane are left out.
         corrections_before = len(correction_jumps())
+        yield from let_frames_settle()
         yield from hold(first, "Q", 0.1)
         yield from wait_seconds(1.0)
         yield from check_agreement(report, "dash %d" % index, first)
@@ -907,6 +921,8 @@ def movement_series(report, name, count, key, movement):
         start = on_server.get_actor_location()
         corrections_before = len(correction_jumps())
         records_before = len(stopwatch_records(movement))
+        from_moves_before = len(measurement_lines("Activation"))
+        yield from let_frames_settle()
         press(first, key)
         pressed_at = time.monotonic()
         highest = start.z
@@ -927,6 +943,8 @@ def movement_series(report, name, count, key, movement):
             corrections=len(jumps),
             largest_jump=max(jumps, default=0.0),
             started=bool(records),
+            # The server logs a line when it starts an ability from the request in a move because that came before the RPC.
+            from_move=len(measurement_lines("Activation")) > from_moves_before,
             owner=stopwatch_mark(records[-1], "owner") if records else None,
             server=stopwatch_mark(records[-1], "server") if records else None,
             observer=stopwatch_mark(records[-1], "observer") if records else None))
@@ -947,6 +965,8 @@ def report_series(report, name, rows):
     moved = [row for row in rows if row["server"] is not None]
     report.info("%s series: %d presses, %d started on the pressing client, %d moved by the server (%d%%)"
                 % (name, count, len(started), len(moved), round(100.0 * len(moved) / count)))
+    report.info("%s series: presses the server started from the request in a move, ahead of the RPC: %d"
+                % (name, len([row for row in rows if row["from_move"]])))
     report.info("%s series: server start after the key press: %s" % (name, describe([row["server"] for row in moved], "ms")))
     report.info("%s series: other client start after the key press: %s"
                 % (name, describe([row["observer"] for row in rows if row["observer"] is not None], "ms")))
@@ -957,8 +977,9 @@ def report_series(report, name, rows):
                    max(row["largest_jump"] for row in rows)))
 
     os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
-    path = os.path.join(SCREENSHOT_FOLDER, "series_%s.csv" % name)
-    columns = ["press", "started", "owner", "server", "observer", "server_distance", "server_rise", "corrections", "largest_jump", "end_error"]
+    path = os.path.join(SCREENSHOT_FOLDER, "series_%s_%s.csv" % (name, MODE))
+    columns = ["press", "started", "from_move", "owner", "server", "observer", "server_distance", "server_rise", "corrections", "largest_jump",
+               "end_error"]
     with open(path, "w", encoding="utf-8") as table:
         table.write(",".join(columns) + "\n")
         for row in rows:
