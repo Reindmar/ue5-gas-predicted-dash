@@ -4,7 +4,7 @@ A player dashes; the packet that should tell the server about it is lost. With t
 server learns about the dash late and pulls the player back. This project keeps the same ability and changes how its request
 and its moves travel, so the server makes the same dash as the client and has nothing to correct.
 
-One server, two clients, 150 ms of lag each way, 10% of packets lost:
+One server, two clients, 150 ms of lag and 10% of packets lost each way:
 
 | Before: stock GAS (`netdemo.Mode 0`) | After (`netdemo.Mode 1`) |
 |---|---|
@@ -14,19 +14,19 @@ One server, two clients, 150 ms of lag each way, 10% of packets lost:
 
 Each cell holds two separate runs of 50 dashes, 1500 cm in 1 s each, on one PC.
 
-| Packet loss | Mode | Position corrections caused by the dash | Dashes corrected, of 50 | Largest jump on screen | Latest start on the server after the key press |
+| Packet loss | Mode | Corrections during the dash (of them, moved the character) | Dashes corrected, of 50 | Largest jump on screen | Latest start on the server after the key press |
 |---|---|---|---|---|---|
-| 10%, spread evenly | before | 82 / 125 | 17 / 19 | 112 / 182 cm | 504 / 824 ms |
-| 10%, spread evenly | **after** | **0 / 0** | **0 / 0** | **0 / 0 cm** | 188 / 178 ms |
-| bursts: nothing for 50 ms out of every 500 ms | before | 63 / 95 | 6 / 9 | 130 / 112 cm | 533 / 526 ms |
+| 10%, at random | before | 82 / 125 (37 / 68) | 17 / 19 | 112 / 182 cm | 504 / 824 ms |
+| 10%, at random | **after** | **0 / 0** | **0 / 0** | **0 / 0 cm** | 188 / 178 ms |
+| bursts: nothing for 50 ms out of every 500 ms | before | 63 / 95 (35 / 51) | 6 / 9 | 130 / 112 cm | 533 / 526 ms |
 | bursts: nothing for 50 ms out of every 500 ms | **after** | **0 / 0** | **0 / 0** | **0 / 0 cm** | 216 / 211 ms |
 
-The median start on the server is the same in both modes, about 165-170 ms: the one-way lag. The difference is in the dashes
+The median start on the server is the same in both modes, about 164-170 ms: the 150 ms of lag and a frame or two. The difference is in the dashes
 whose packets were lost. Bursts of 120 ms, one run per mode: 96 corrections in 15 dashes before, none after.
 
-Dashing while running, under the 50 ms bursts: 4 and 7 dashes of 50 corrected before. After: no correction caused by the dash;
-three of zero length fell into its window, the tail of a correction from the moment the character had started to run. Starting
-and stopping to run is still corrected under loss, in both modes alike: that is stock movement, which this project leaves alone.
+Dashing while running, under the 50 ms bursts: in 3 and 6 dashes of 50 a correction moved the character before, in none after.
+Starting and stopping to run is still corrected under loss, in both modes: that is stock movement, which this project leaves
+alone.
 
 "Before" is the stock GAS dash, but it already runs with the replay fixes described below. Without them its jumps are longer.
 
@@ -36,7 +36,7 @@ GAS predicts the ability on the client and asks the server with a reliable RPC. 
 unreliable moves. Three things go wrong when packets are lost:
 
 1. **The request is late.** A lost reliable RPC is resent about a round trip later. Until then the server simulates the
-   client's moves without the dash.
+   client's moves without the dash. The client also reports the end of its dash, and that report cuts the late one short.
 2. **The start is wrong even when the RPC arrives.** The move after a loss covers the lost time as well. The server starts
    the dash at the last move it has and dashes through time in which the client was still walking.
 3. **The end is wrong.** Where the dash ends and braking begins, one long step and two short ones finish in different places.
@@ -47,7 +47,8 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
 
 - **The request rides in the moves.** Every move from the first one of the dash carries the ability, the prediction key, the
   direction and the client's time of the start, until the server answers such a move. The server serves the first copy through
-  the same entry point as the RPC, so all GAS checks apply.
+  the same entry point as the RPC, so all GAS checks apply. GAS offers no way to leave its RPC out, so it is still sent, with
+  a tag that tells the server to ignore it and wait for the move.
 - **The server starts the dash when the client did.** If moves before the dash were lost, the server cuts its long step at the
   client's start time: ordinary movement before it, the dash after it. The client cannot gain distance by naming a wrong
   time, because the two parts cover the same time as the uncut step.
@@ -63,7 +64,8 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
   - a correction carries the position of one move and the dash time of the moment it is sent. With several moves in one
     frame these differ, because the engine's check for "the same frame" compares a `float` with a `double`.
 
-  Test: the server corrects every move although nothing is wrong. The character used to jump by 250-300 cm; now by 0.
+  Test: the server is forced to send corrections as often as the engine allows, about 20 a second, although nothing is wrong.
+  The character used to jump by 250-300 cm; now by 0.
 
 Where to look in the code:
 
@@ -88,9 +90,9 @@ Abilities differ in how their activation travels, and each takes the cheapest wa
 | Regeneration | reliable RPC, predicted buff | changes only the owner |
 | Death, exhaustion | started by the server on a gameplay event | no client may ask for them |
 
-Gameplay effects are shared. There is one cooldown, one damage, one stun and one slow effect; each ability states its own
-numbers, and they reach the effect through SetByCaller. The cooldown tag is added to each application by the ability. A new
-ability made from an existing class is a new asset, without code and without new effects.
+Gameplay effects are shared. There is one cooldown, one damage, one stun and one slow effect; they take their numbers from the
+ability through SetByCaller, and the ability adds its own cooldown tag. A new attack is a new asset with its tags and its input,
+without code and without new effects.
 
 The assets are built by a script, [`Tools/create_netdemo_assets.py`](Tools/create_netdemo_assets.py); its tables are the
 readable description of what the binary assets contain.
@@ -106,21 +108,22 @@ the corrected move was made between the key press and 0.3 s after the end of the
 |---|---|
 | `RunPieTest.bat` | plays every ability on a clean network and checks server and both clients |
 | `RunPieTest.bat badnet` | the same idea with lag and loss: everybody must agree again after every action |
-| `RunPieTest.bat series after` | 50 dashes, 10% of packets lost evenly |
+| `RunPieTest.bat series after` | 50 dashes, 10% of packets lost at random |
 | `RunPieTest.bat bursts after` | 50 dashes, no packets for 50 ms out of every 500 ms |
 | `RunPieTest.bat runbursts after` | the same bursts, dashing while running |
-| `RunPieTest.bat replay` | forced corrections without an error: the character must not move |
+| `RunPieTest.bat replay` | forced corrections without an error: the replay must not shift the character |
 | `RunPieTest.bat refusal` | the server refuses the dash |
 
-Without the word `after` the stock dash is measured.
+Without the word `after` the stock dash is measured. Close the editor first. The scripts expect the engine in
+`C:\Program Files\Epic Games\UE_5.8`; the path is at the top of each `.bat` file.
 
 ## Known limitations
 
 - A packet repeats eight moves: 80 ms at 100 frames per second, less at a higher frame rate. If more are lost in a row while
   the dash ends, the server covers the gap with one long step and a correction is possible. After 0.25 s without moves the
   engine moves the character on the server by itself, and a dash in that gap will be corrected.
-- In the "before" mode a jump is now and then longer than the error it corrects, by up to 17 cm in these runs: server and
-  client started the same dash a frame apart.
+- A jump can still be longer than the error it corrects: by up to 8 cm on a dash in the "before" mode, and by up to 24 cm in
+  either mode when the character starts to run.
 - A refused dash looks the same in both modes: with 150 ms of lag each way the client gets about
   490 cm before it learns of the refusal and is back 0.7 s after the key press. Cost and cooldown do not stay.
 - Stun, slow and exhaustion reach the owning client by replication, so for about one round trip it predicts the old speed.
@@ -147,4 +150,6 @@ Unreal Engine 5.8, Visual Studio 2022 with the C++ game workload.
 4. Press Play. The project settings start a dedicated server and two clients in one process.
 
 Keys: WASD, Space, Q dash, Shift sprint, left mouse attack, right mouse slowing shot, E stun, R regeneration. In the console:
-`netdemo.Mode 1` switches the dash, `NetEmulation.PktLag 150` and `NetEmulation.PktLoss 10` make the network bad.
+`netdemo.Mode 1` switches the dash. `NetEmulation.PktLag 150` and `NetEmulation.PktLoss 10` make the network bad for outgoing
+packets; `NetEmulation.PktIncomingLagMin 150`, `NetEmulation.PktIncomingLagMax 150` and `NetEmulation.PktIncomingLoss 10` for
+incoming ones.
