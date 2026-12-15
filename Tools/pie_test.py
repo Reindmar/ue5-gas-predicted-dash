@@ -208,16 +208,16 @@ def settle():
 
 def place(client_world, x, y, yaw):
     """Moves the client's character on the server (the client is then corrected) and turns its camera and its body.
-    The body is turned on both machines: a dash without movement input goes where the body faces, and corrections
-    do not carry rotation."""
+    The body is turned on both machines, because a dash without movement input goes where the body faces, and only after
+    the correction: the correction would turn the client's body back."""
     mine = local_character(client_world)
     on_server = same_character_in(server_world(), mine)
     on_server.set_actor_location(unreal.Vector(x, y, on_server.get_actor_location().z), False, True)
-    for copy in (mine, on_server):
-        copy.set_actor_rotation(unreal.Rotator(pitch=0.0, yaw=yaw, roll=0.0), True)
     controller = unreal.GameplayStatics.get_player_controller(client_world, 0)
     controller.set_control_rotation(unreal.Rotator(pitch=0.0, yaw=yaw, roll=0.0))
     yield from settle()
+    for copy in (mine, on_server):
+        copy.set_actor_rotation(unreal.Rotator(pitch=0.0, yaw=yaw, roll=0.0), True)
 
 
 def set_bad_network(client_world, lag_milliseconds, loss_percent):
