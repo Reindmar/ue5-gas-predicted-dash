@@ -480,7 +480,7 @@ CHARACTER_ANIM_BLUEPRINT = "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarme
 MOVEMENT_BLOCKERS = ["State.Dead", "State.Stunned"]
 SPRINT_BLOCKERS = ["State.Exhausted"]
 SPRINT_SPEED_MULTIPLIER = 1.6
-MAX_ABILITY_CATCH_UP_TIME = 0.5
+MAX_ABILITY_CATCH_UP_TIME = 1.0
 
 
 def create_character(actions, mapping_context, input_config, ability_set):

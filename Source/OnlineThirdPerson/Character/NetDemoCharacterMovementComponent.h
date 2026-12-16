@@ -178,7 +178,7 @@ private:
 	 * The engine's own step already covers 0.22 s. Console variable netdemo.MaxAbilityCatchUpTime overrides it.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities", meta = (ClampMin = "0.22", Units = "s"))
-	float MaxAbilityCatchUpTime = 0.5f;
+	float MaxAbilityCatchUpTime = 1.f;
 
 	/** While the owner's ability system has any of these tags the character cannot move or jump. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities")

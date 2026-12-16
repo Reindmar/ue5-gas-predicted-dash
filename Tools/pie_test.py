@@ -1231,8 +1231,9 @@ def scenario_replay(report):
 # ----------------------------------------------------------------------------------------------------------------------
 
 DASHES_PER_OUTAGE = 4
-# (how long nothing gets through, how much of the way the server may make up for), seconds
-OUTAGES = [(0.3, 0.5), (0.7, 0.5), (1.3, 0.5), (1.3, 1.0)]
+# (how long nothing gets through, how much of the way the server may make up for), seconds. 1.0 is the character's default
+# and covers a whole dash; 0.5 shows what a tighter limit costs the player.
+OUTAGES = [(0.3, 1.0), (0.7, 1.0), (1.3, 1.0), (0.7, 0.5), (1.3, 0.5)]
 
 
 def outage_dash(outage):
