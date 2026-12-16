@@ -69,6 +69,9 @@ private:
 	/** Server: the open record of this character and movement that a mark taken at MarkSeconds belongs to, or null. */
 	FNetDemoStopwatchRecord* FindOpenRecord(const ACharacter& Character, FName Movement, double MarkSeconds);
 
+	/** Server: the same, and opens a record when there is none. Null only when AddOpenRecord refuses. */
+	FNetDemoStopwatchRecord* FindOrAddOpenRecord(ACharacter& Character, FName Movement, double MarkSeconds);
+
 	/** Server: opens a record; null when the movement is unknown or the character already has as many records as allowed. */
 	FNetDemoStopwatchRecord* AddOpenRecord(ACharacter& Character, FName Movement);
 
