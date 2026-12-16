@@ -34,7 +34,8 @@ protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 private:
-	void HandlePositionCorrected(const UNetDemoCharacterMovementComponent& Movement, float JumpDistance, float ErrorDistance, float SecondsSinceMove);
+	void HandlePositionCorrected(const UNetDemoCharacterMovementComponent& Movement, float JumpDistance,
+		float ErrorDistance, float SecondsSinceMove);
 
 	struct FCorrection
 	{

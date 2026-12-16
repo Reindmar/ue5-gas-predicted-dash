@@ -10,15 +10,17 @@
 #include "GameplayEffect.h"
 #include "NetDemoGameplayTags.h"
 
-bool UNetDemoAbility_TraceAttack::MakeActivationPayload(const FGameplayAbilityActorInfo& ActorInfo, FGameplayEventData& OutPayload) const
+bool UNetDemoAbility_TraceAttack::MakeActivationPayload(const FGameplayAbilityActorInfo& ActorInfo,
+	FGameplayEventData& OutPayload) const
 {
 	// An attack that finds nobody still happens: the swing, the cost and the cooldown.
 	OutPayload.Target = FindTarget(ActorInfo);
 	return true;
 }
 
-void UNetDemoAbility_TraceAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+void UNetDemoAbility_TraceAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
 {
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
@@ -28,7 +30,8 @@ void UNetDemoAbility_TraceAttack::ActivateAbility(const FGameplayAbilitySpecHand
 
 	if (Montage)
 	{
-		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
+		UAbilityTask_PlayMontageAndWait* MontageTask =
+			UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
 		MontageTask->ReadyForActivation();
 	}
 
@@ -69,7 +72,8 @@ const AActor* UNetDemoAbility_TraceAttack::FindTarget(const FGameplayAbilityActo
 
 	// The line follows the crosshair but starts level with the character, not at the camera behind it:
 	// range is measured from the character, and nobody standing between camera and character can be picked.
-	const FVector Start = ViewLocation + ViewDirection * FVector::DotProduct(Attacker->GetActorLocation() - ViewLocation, ViewDirection);
+	const double DistanceToAttacker = FVector::DotProduct(Attacker->GetActorLocation() - ViewLocation, ViewDirection);
+	const FVector Start = ViewLocation + ViewDirection * DistanceToAttacker;
 	const FVector End = Start + ViewDirection * Range;
 
 	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(NetDemoAttackTrace), false, Attacker);
@@ -107,7 +111,8 @@ bool UNetDemoAbility_TraceAttack::CanHitTarget(const AActor& Attacker, const AAc
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(NetDemoAttackLineOfSight), false, &Attacker);
 	QueryParams.AddIgnoredActor(&Target);
-	return !Attacker.GetWorld()->LineTraceTestByChannel(Attacker.GetActorLocation(), Target.GetActorLocation(), ECC_Visibility, QueryParams);
+	return !Attacker.GetWorld()->LineTraceTestByChannel(Attacker.GetActorLocation(), Target.GetActorLocation(),
+		ECC_Visibility, QueryParams);
 }
 
 void UNetDemoAbility_TraceAttack::OnActionFinished()

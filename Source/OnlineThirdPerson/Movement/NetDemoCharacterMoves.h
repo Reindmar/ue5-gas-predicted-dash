@@ -36,7 +36,8 @@ class FNetDemoSavedMove final : public FSavedMove_Character
 {
 public:
 	virtual void Clear() override;
-	virtual void SetMoveFor(ACharacter* Character, float InDeltaTime, FVector const& NewAccel, FNetworkPredictionData_Client_Character& ClientData) override;
+	virtual void SetMoveFor(ACharacter* Character, float InDeltaTime, FVector const& NewAccel,
+		FNetworkPredictionData_Client_Character& ClientData) override;
 
 	/**
 	 * The engine sends these flags with every move and never combines moves whose flags differ, so a change of sprint always
@@ -59,7 +60,8 @@ private:
 struct FNetDemoNetworkMoveData final : public FCharacterNetworkMoveData
 {
 	virtual void ClientFillNetworkMoveData(const FSavedMove_Character& ClientMove, ENetworkMoveType MoveType) override;
-	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap, ENetworkMoveType MoveType) override;
+	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap,
+		ENetworkMoveType MoveType) override;
 
 	FNetDemoMoveAbilityRequest AbilityRequest;
 };
@@ -76,7 +78,8 @@ struct FNetDemoNetworkMoveDataContainer final : public FCharacterNetworkMoveData
 	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap) override;
 
 	/** Puts the last unanswered moves into the packet again, leaving out the two that it carries anyway. Owning client. */
-	void FillRepeatedMoves(const TArray<FSavedMovePtr>& UnansweredMoves, const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove);
+	void FillRepeatedMoves(const TArray<FSavedMovePtr>& UnansweredMoves, const FSavedMove_Character* NewMove,
+		const FSavedMove_Character* PendingMove);
 
 	/** About 80 ms of moves at 100 frames per second: longer than the 50 ms bursts of loss the project measures. */
 	static constexpr int32 MaxRepeatedMoves = 8;

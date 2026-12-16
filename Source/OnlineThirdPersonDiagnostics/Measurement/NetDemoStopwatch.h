@@ -36,7 +36,8 @@ public:
 	 * Server: marks that a client reported through its relay. They are a client's word: a time far from the server's
 	 * clock is ignored, and no client can make the server keep more than a few records per character.
 	 */
-	void ReceiveOwnerMarks(ACharacter& Character, ENetDemoTimedMovement Movement, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds);
+	void ReceiveOwnerMarks(ACharacter& Character, ENetDemoTimedMovement Movement, const FGameplayTag& InputTag,
+		double PressSeconds, double MovementSeconds);
 	void ReceiveObserverMark(ACharacter& Character, ENetDemoTimedMovement Movement, double MovementSeconds);
 
 	/** Client: a finished record that the server sent. */

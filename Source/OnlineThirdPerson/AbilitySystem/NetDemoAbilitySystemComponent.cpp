@@ -28,7 +28,7 @@ void UNetDemoAbilitySystemComponent::InitAbilityActorInfo(AActor* InOwnerActor, 
 	Super::InitAbilityActorInfo(InOwnerActor, InAvatarActor);
 
 	// On a client this never fires: only the server receives moves.
-	if (UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get()))
+	if (UNetDemoCharacterMovementComponent* Movement = GetMovement())
 	{
 		Movement->OnAbilityRequestReceived.BindUObject(this, &UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove);
 	}
@@ -88,7 +88,9 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 		&& Ability->CanActivateAbility(Spec.Handle, AbilityActorInfo.Get())
 		&& Ability->MakeActivationPayload(*AbilityActorInfo, Payload);
 
-	const bool bActivated = bHasPayload ? ActivateWithPayload(Spec, *Ability, InputTag, Payload) : TryActivateAbility(Spec.Handle);
+	const bool bActivated = bHasPayload
+		? ActivateWithPayload(Spec, *Ability, InputTag, Payload)
+		: TryActivateAbility(Spec.Handle);
 	if (bActivated)
 	{
 		OnAbilityActivatedByInput.Broadcast(*this, InputTag);
@@ -99,7 +101,7 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 	const FGameplayTag& InputTag, const FGameplayEventData& Payload)
 {
 	// The host of a listen server has nobody to send moves to.
-	UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
+	UNetDemoCharacterMovementComponent* Movement = GetMovement();
 	const bool bSendInMoves = Movement
 		&& !IsOwnerActorAuthoritative()
 		&& NetDemoMode::IsAfter()
@@ -128,6 +130,11 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 	return bActivated;
 }
 
+UNetDemoCharacterMovementComponent* UNetDemoAbilitySystemComponent::GetMovement() const
+{
+	return Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
+}
+
 void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request)
 {
 	// The client gives every activation a new prediction key, so a copy is recognised by its key and dropped, whatever the
@@ -144,13 +151,14 @@ void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDe
 	InternalServerTryActivateAbility(Request.AbilityHandle, true, Request.PredictionKey, &Payload);
 }
 
-bool UNetDemoAbilitySystemComponent::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack)
+bool UNetDemoAbilitySystemComponent::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms,
+	FFrame* Stack)
 {
 	// GAS sends this RPC straight from the activation and has no switch for it. It would reach the server ahead of the moves in
 	// the same packet and, not knowing when the ability started, start a dash at the last move the server has: too early if
 	// moves were lost since.
-	if (bActivationTravelsInMoves
-		&& Function->GetFName() == GET_FUNCTION_NAME_CHECKED(UNetDemoAbilitySystemComponent, ServerTryActivateAbilityWithEventData))
+	static const FName ActivationRpc = GET_FUNCTION_NAME_CHECKED(UNetDemoAbilitySystemComponent, ServerTryActivateAbilityWithEventData);
+	if (bActivationTravelsInMoves && Function->GetFName() == ActivationRpc)
 	{
 		// Only this one: an ability that the activation starts in its turn asks the server for itself.
 		bActivationTravelsInMoves = false;

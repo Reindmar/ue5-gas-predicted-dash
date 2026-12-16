@@ -11,7 +11,8 @@ void UNetDemoCorrectionCounter::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	PositionCorrectedHandle = UNetDemoCharacterMovementComponent::OnPositionCorrected.AddUObject(this, &UNetDemoCorrectionCounter::HandlePositionCorrected);
+	PositionCorrectedHandle = UNetDemoCharacterMovementComponent::OnPositionCorrected.AddUObject(this,
+		&UNetDemoCorrectionCounter::HandlePositionCorrected);
 }
 
 void UNetDemoCorrectionCounter::Deinitialize()
@@ -46,8 +47,8 @@ float UNetDemoCorrectionCounter::GetRecentLargestJump() const
 	return LargestJump;
 }
 
-void UNetDemoCorrectionCounter::HandlePositionCorrected(const UNetDemoCharacterMovementComponent& Movement, float JumpDistance, float ErrorDistance,
-	float SecondsSinceMove)
+void UNetDemoCorrectionCounter::HandlePositionCorrected(const UNetDemoCharacterMovementComponent& Movement,
+	float JumpDistance, float ErrorDistance, float SecondsSinceMove)
 {
 	// The event is static, and Play In Editor keeps several worlds in one process: take only this world's.
 	if (Movement.GetWorld() != GetWorld())
@@ -61,6 +62,7 @@ void UNetDemoCorrectionCounter::HandlePositionCorrected(const UNetDemoCharacterM
 
 	const ACharacter* Character = Movement.GetCharacterOwner();
 	const APlayerState* PlayerState = Character ? Character->GetPlayerState() : nullptr;
-	UE_LOG(LogNetDemo, Log, TEXT("Correction: player=%d jump=%.1f cm error=%.1f cm moved=%.3f"), PlayerState ? PlayerState->GetPlayerId() : INDEX_NONE,
-		JumpDistance, ErrorDistance, Now - SecondsSinceMove);
+	const int32 PlayerId = PlayerState ? PlayerState->GetPlayerId() : INDEX_NONE;
+	UE_LOG(LogNetDemo, Log, TEXT("Correction: player=%d jump=%.1f cm error=%.1f cm moved=%.3f"),
+		PlayerId, JumpDistance, ErrorDistance, Now - SecondsSinceMove);
 }

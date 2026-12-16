@@ -101,7 +101,8 @@ void UNetDemoAttributeSet::OnRep_MoveSpeed(const FGameplayAttributeData& OldValu
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UNetDemoAttributeSet, MoveSpeed, OldValue);
 }
 
-void UNetDemoAttributeSet::SendEventIfDepleted(float Value, bool& bDepleted, const FGameplayTag& EventTag, const FGameplayEffectModCallbackData& Data)
+void UNetDemoAttributeSet::SendEventIfDepleted(float Value, bool& bDepleted, const FGameplayTag& EventTag,
+	const FGameplayEffectModCallbackData& Data)
 {
 	const bool bWasDepleted = bDepleted;
 

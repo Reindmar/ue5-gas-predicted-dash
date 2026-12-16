@@ -55,7 +55,8 @@ private:
 	 * Server only. Sends EventTag to the owner's ability system when Value has just reached zero, so that an ability
 	 * listening for it (death, exhaustion) starts. bDepleted remembers that the event for this trip to zero went out.
 	 */
-	void SendEventIfDepleted(float Value, bool& bDepleted, const FGameplayTag& EventTag, const FGameplayEffectModCallbackData& Data);
+	void SendEventIfDepleted(float Value, bool& bDepleted, const FGameplayTag& EventTag,
+		const FGameplayEffectModCallbackData& Data);
 
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Health, Category = "Attributes", meta = (AllowPrivateAccess = "true"))
 	FGameplayAttributeData Health;
@@ -66,7 +67,8 @@ private:
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Stamina, Category = "Attributes", meta = (AllowPrivateAccess = "true"))
 	FGameplayAttributeData Stamina;
 
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MaxStamina, Category = "Attributes", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_MaxStamina, Category = "Attributes",
+		meta = (AllowPrivateAccess = "true"))
 	FGameplayAttributeData MaxStamina;
 
 	/** Ground speed in cm/s before the sprint multiplier. Read by UNetDemoCharacterMovementComponent on client and server. */

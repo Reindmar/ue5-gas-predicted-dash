@@ -75,6 +75,8 @@ struct FNetDemoStopwatchRecord
 	/** "+172.4 ms" for a mark, or "none" when it is missing. */
 	FString DescribeMark(double MarkSeconds) const
 	{
-		return MarkSeconds > 0.0 ? FString::Printf(TEXT("%+.1f ms"), (MarkSeconds - GetStartSeconds()) * 1000.0) : FString(TEXT("none"));
+		return MarkSeconds > 0.0
+			? FString::Printf(TEXT("%+.1f ms"), (MarkSeconds - GetStartSeconds()) * 1000.0)
+			: FString(TEXT("none"));
 	}
 };

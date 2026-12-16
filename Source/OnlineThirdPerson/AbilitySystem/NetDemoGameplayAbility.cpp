@@ -11,7 +11,8 @@ UNetDemoGameplayAbility::UNetDemoGameplayAbility()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
 }
 
-bool UNetDemoGameplayAbility::MakeActivationPayload(const FGameplayAbilityActorInfo& ActorInfo, FGameplayEventData& OutPayload) const
+bool UNetDemoGameplayAbility::MakeActivationPayload(const FGameplayAbilityActorInfo& ActorInfo,
+	FGameplayEventData& OutPayload) const
 {
 	return false;
 }
@@ -37,8 +38,9 @@ void UNetDemoGameplayAbility::ApplyCooldown(const FGameplayAbilitySpecHandle Han
 	}
 }
 
-FGameplayEffectSpecHandle UNetDemoGameplayAbility::MakeEffectSpec(const FNetDemoEffectToApply& EffectToApply, const FGameplayAbilitySpecHandle Handle,
-	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const
+FGameplayEffectSpecHandle UNetDemoGameplayAbility::MakeEffectSpec(const FNetDemoEffectToApply& EffectToApply,
+	const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo) const
 {
 	if (!EffectToApply.Effect)
 	{

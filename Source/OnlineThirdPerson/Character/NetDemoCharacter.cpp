@@ -17,7 +17,8 @@
 #include "Movement/NetDemoCharacterMovementComponent.h"
 
 ANetDemoCharacter::ANetDemoCharacter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass<UNetDemoCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UNetDemoCharacterMovementComponent>(
+		ACharacter::CharacterMovementComponentName))
 {
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
 
@@ -81,7 +82,8 @@ void ANetDemoCharacter::NotifyControllerChanged()
 	const APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	if (PlayerController && PlayerController->IsLocalController() && InputMapping)
 	{
-		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
+		const ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer();
+		if (auto* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 		{
 			InputSubsystem->AddMappingContext(InputMapping, 0);
 		}
@@ -114,8 +116,10 @@ void ANetDemoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 		{
 			if (Action.InputAction && Action.InputTag.IsValid())
 			{
-				Input->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ANetDemoCharacter::Input_AbilityPressed, Action.InputTag);
-				Input->BindAction(Action.InputAction, ETriggerEvent::Completed, this, &ANetDemoCharacter::Input_AbilityReleased, Action.InputTag);
+				Input->BindAction(Action.InputAction, ETriggerEvent::Started, this,
+					&ANetDemoCharacter::Input_AbilityPressed, Action.InputTag);
+				Input->BindAction(Action.InputAction, ETriggerEvent::Completed, this,
+					&ANetDemoCharacter::Input_AbilityReleased, Action.InputTag);
 			}
 		}
 	}

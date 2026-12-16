@@ -171,7 +171,14 @@ void ANetDemoHUD::DrawTags(FNetDemoHudColumn& Column, const UAbilitySystemCompon
 	AbilitySystem.GetOwnedGameplayTags(OwnedTags);
 
 	Column.Line(TEXT("TAGS"), TitleColor);
-	Column.Line(OwnedTags.IsEmpty() ? FString(TEXT("none")) : OwnedTags.ToStringSimple(), OwnedTags.IsEmpty() ? DimColor : FLinearColor::White);
+	if (OwnedTags.IsEmpty())
+	{
+		Column.Line(TEXT("none"), DimColor);
+	}
+	else
+	{
+		Column.Line(OwnedTags.ToStringSimple());
+	}
 	Column.Gap();
 }
 
@@ -295,7 +302,8 @@ void ANetDemoHUD::DrawOtherCharacters()
 		float Width = 0.f;
 		float Height = 0.f;
 		GetTextSize(Text, Width, Height);
-		FNetDemoHudColumn Label{ *this, static_cast<float>(ScreenPosition.X) - Width * 0.5f, static_cast<float>(ScreenPosition.Y) - Height, 1.f };
+		FNetDemoHudColumn Label{ *this, static_cast<float>(ScreenPosition.X) - Width * 0.5f,
+			static_cast<float>(ScreenPosition.Y) - Height, 1.f };
 		Label.Line(Text);
 	}
 }

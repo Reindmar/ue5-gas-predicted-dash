@@ -56,7 +56,7 @@ public:
 	/** The cooldown is found by the ability's own tags; the shared cooldown effect grants none by itself. */
 	virtual const FGameplayTagContainer* GetCooldownTags() const override;
 
-	/** Applies the shared cooldown effect with this ability's duration and tags. Predicted by the owning client, like the stock one. */
+	/** Applies the shared cooldown effect with this ability's duration and tags. Predicted, like the stock one. */
 	virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo) const override;
 

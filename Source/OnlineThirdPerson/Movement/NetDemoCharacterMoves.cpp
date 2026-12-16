@@ -15,11 +15,12 @@ void FNetDemoSavedMove::Clear()
 	AbilityRequest = FNetDemoMoveAbilityRequest();
 }
 
-void FNetDemoSavedMove::SetMoveFor(ACharacter* Character, float InDeltaTime, FVector const& NewAccel, FNetworkPredictionData_Client_Character& ClientData)
+void FNetDemoSavedMove::SetMoveFor(ACharacter* Character, float InDeltaTime, FVector const& NewAccel,
+	FNetworkPredictionData_Client_Character& ClientData)
 {
 	FSavedMove_Character::SetMoveFor(Character, InDeltaTime, NewAccel, ClientData);
 
-	const UNetDemoCharacterMovementComponent* Movement = CastChecked<UNetDemoCharacterMovementComponent>(Character->GetCharacterMovement());
+	const auto* Movement = CastChecked<UNetDemoCharacterMovementComponent>(Character->GetCharacterMovement());
 	bWantsToSprint = Movement->bWantsToSprint;
 	AbilityRequest = Movement->UnansweredAbilityRequest;
 }
@@ -57,7 +58,8 @@ void FNetDemoNetworkMoveData::ClientFillNetworkMoveData(const FSavedMove_Charact
 	AbilityRequest = static_cast<const FNetDemoSavedMove&>(ClientMove).AbilityRequest;
 }
 
-bool FNetDemoNetworkMoveData::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap, ENetworkMoveType MoveType)
+bool FNetDemoNetworkMoveData::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar,
+	UPackageMap* PackageMap, ENetworkMoveType MoveType)
 {
 	if (!FCharacterNetworkMoveData::Serialize(CharacterMovement, Ar, PackageMap, MoveType))
 	{
@@ -96,7 +98,8 @@ FNetDemoNetworkMoveDataContainer::FNetDemoNetworkMoveDataContainer()
 	OldMoveData = &MoveData[2];
 }
 
-bool FNetDemoNetworkMoveDataContainer::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap)
+bool FNetDemoNetworkMoveDataContainer::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar,
+	UPackageMap* PackageMap)
 {
 	if (!FCharacterNetworkMoveDataContainer::Serialize(CharacterMovement, Ar, PackageMap))
 	{
@@ -117,8 +120,8 @@ bool FNetDemoNetworkMoveDataContainer::Serialize(UCharacterMovementComponent& Ch
 	return !Ar.IsError();
 }
 
-void FNetDemoNetworkMoveDataContainer::FillRepeatedMoves(const TArray<FSavedMovePtr>& UnansweredMoves, const FSavedMove_Character* NewMove,
-	const FSavedMove_Character* PendingMove)
+void FNetDemoNetworkMoveDataContainer::FillRepeatedMoves(const TArray<FSavedMovePtr>& UnansweredMoves,
+	const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove)
 {
 	for (int32 Index = UnansweredMoves.Num() - 1; Index >= 0 && RepeatedMoves.Num() < MaxRepeatedMoves; --Index)
 	{

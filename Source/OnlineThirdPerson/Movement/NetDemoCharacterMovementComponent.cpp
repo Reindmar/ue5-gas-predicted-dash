@@ -123,7 +123,8 @@ void UNetDemoCharacterMovementComponent::PublishSprintTag()
 	}
 	if (UAbilitySystemComponent* AbilitySystem = GetAbilitySystem())
 	{
-		AbilitySystem->SetLooseGameplayTagCount(NetDemoTags::State_Sprinting, bSprintingNow ? 1 : 0, EGameplayTagReplicationState::TagOnly);
+		AbilitySystem->SetLooseGameplayTagCount(NetDemoTags::State_Sprinting, bSprintingNow ? 1 : 0,
+			EGameplayTagReplicationState::TagOnly);
 		bSprintTagPublished = bSprintingNow;
 	}
 }
@@ -150,8 +151,8 @@ void UNetDemoCharacterMovementComponent::SendAbilityRequestInMoves(const FNetDem
 	RepeatMovesUntilSeconds = GetWorld()->GetTimeSeconds() + MaxRepeatSecondsAfterDash;
 }
 
-void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove,
-	const FSavedMove_Character* OldMove)
+void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_Character* NewMove,
+	const FSavedMove_Character* PendingMove, const FSavedMove_Character* OldMove)
 {
 	// Without the repeats the server would stand in for a lost move by a longer step of the next one. That works while the
 	// speed does not change, but where the dash ends, one long step and two short ones finish in different places.
@@ -195,7 +196,9 @@ void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharact
 
 	// The server answers a move only after reading it, so it has the request once it answers a move that carried it.
 	const FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
-	const FNetDemoSavedMove* AnsweredMove = ClientData ? static_cast<const FNetDemoSavedMove*>(ClientData->LastAckedMove.Get()) : nullptr;
+	const FNetDemoSavedMove* AnsweredMove = ClientData
+		? static_cast<const FNetDemoSavedMove*>(ClientData->LastAckedMove.Get())
+		: nullptr;
 	if (AnsweredMove && AnsweredMove->AbilityRequest.IsValid()
 		&& AnsweredMove->AbilityRequest.PredictionKey == UnansweredAbilityRequest.PredictionKey)
 	{
@@ -354,7 +357,8 @@ float UNetDemoCharacterMovementComponent::GetCatchUpLimit(const FRootMotionSourc
 	return FMath::Min(Limit, SecondsOfSilence + ArrivalJitter);
 }
 
-void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel)
+void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags,
+	const FVector& NewAccel)
 {
 	Super::MoveAutonomous(ClientTimeStamp, DeltaTime, CompressedFlags, NewAccel);
 
@@ -365,21 +369,22 @@ void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, f
 }
 
 void UNetDemoCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel,
-	const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode)
+	const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData,
+	FName ClientBaseBoneName, uint8 ClientMovementMode)
 {
 	NetDemoCorrections::AllowNewerAnswerInSameFrame(*GetPredictionData_Server_Character(), GetWorld()->GetTimeSeconds());
 
-	Super::ServerMoveHandleClientError(ClientTimeStamp, DeltaTime, Accel, RelativeClientLocation, ClientMovementBaseInterfaceData, ClientBaseBoneName,
-		ClientMovementMode);
+	Super::ServerMoveHandleClientError(ClientTimeStamp, DeltaTime, Accel, RelativeClientLocation,
+		ClientMovementBaseInterfaceData, ClientBaseBoneName, ClientMovementMode);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Owning client: corrections
 // ---------------------------------------------------------------------------------------------------------------------
 
-void UNetDemoCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp,
-	FVector NewLocation, FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase,
-	bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection)
+void UNetDemoCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData,
+	float TimeStamp, FVector NewLocation, FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData,
+	FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection)
 {
 	// The engine calls this before it moves the character to the server's position. The place it stood in is kept
 	// until the replay (ClientUpdatePositionAfterServerUpdate) shows where the correction really leaves it.
@@ -393,8 +398,8 @@ void UNetDemoCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPred
 	PendingCorrection->Error = CorrectedMove ? FVector::Dist(CorrectedMove->SavedLocation, NewLocation) : 0.f;
 	PendingCorrection->MoveTimeStamp = TimeStamp;
 
-	Super::OnClientCorrectionReceived(ClientData, TimeStamp, NewLocation, NewVelocity, NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase,
-		bBaseRelativePosition, ServerMovementMode, ServerGravityDirection);
+	Super::OnClientCorrectionReceived(ClientData, TimeStamp, NewLocation, NewVelocity, NewMovementBaseInterfaceData,
+		NewBaseBoneName, bHasBase, bBaseRelativePosition, ServerMovementMode, ServerGravityDirection);
 }
 
 bool UNetDemoCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
@@ -419,7 +424,8 @@ bool UNetDemoCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 // Every machine: what the character does, announced to whoever listens
 // ---------------------------------------------------------------------------------------------------------------------
 
-void UNetDemoCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity)
+void UNetDemoCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation,
+	const FVector& OldVelocity)
 {
 	Super::OnMovementUpdated(DeltaSeconds, OldLocation, OldVelocity);
 

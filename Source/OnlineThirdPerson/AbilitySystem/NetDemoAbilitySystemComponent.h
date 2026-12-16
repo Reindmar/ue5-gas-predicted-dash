@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "NetDemoAbilitySystemComponent.generated.h"
 
+class UNetDemoCharacterMovementComponent;
 class UNetDemoGameplayAbility;
 struct FNetDemoMoveAbilityRequest;
 
@@ -26,7 +27,8 @@ public:
 	 * Static, so a listener does not have to track which character is the local one. In Play In Editor it fires
 	 * for every client world of the process; listeners compare worlds.
 	 */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAbilityActivatedByInput, const UNetDemoAbilitySystemComponent& /*AbilitySystem*/, const FGameplayTag& /*InputTag*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAbilityActivatedByInput,
+		const UNetDemoAbilitySystemComponent& /*AbilitySystem*/, const FGameplayTag& /*InputTag*/);
 	static ONLINETHIRDPERSON_API FOnAbilityActivatedByInput OnAbilityActivatedByInput;
 
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
@@ -42,7 +44,8 @@ private:
 	void ActivateFromInput(const FGameplayAbilitySpec& Spec, const FGameplayTag& InputTag);
 
 	/** Starts an ability on the owning client with the data it gathered, and sends the request to the server. */
-	bool ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability, const FGameplayTag& InputTag, const FGameplayEventData& Payload);
+	bool ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability,
+		const FGameplayTag& InputTag, const FGameplayEventData& Payload);
 
 	/**
 	 * Server: an activation request that a client's move carried; called by the movement component right before
@@ -50,6 +53,8 @@ private:
 	 * through every check the activation RPC goes through.
 	 */
 	void ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request);
+
+	UNetDemoCharacterMovementComponent* GetMovement() const;
 
 	/** Owning client: true while an ability is being activated whose request travels in moves. */
 	bool bActivationTravelsInMoves = false;

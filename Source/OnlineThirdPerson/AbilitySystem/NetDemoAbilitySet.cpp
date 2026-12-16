@@ -29,7 +29,8 @@ void UNetDemoAbilitySet::GiveToAbilitySystem(UAbilitySystemComponent& AbilitySys
 			continue;
 		}
 
-		const FGameplayEffectSpecHandle Spec = AbilitySystem.MakeOutgoingSpec(EffectClass, 1.f, AbilitySystem.MakeEffectContext());
+		const FGameplayEffectSpecHandle Spec = AbilitySystem.MakeOutgoingSpec(EffectClass, 1.f,
+			AbilitySystem.MakeEffectContext());
 		if (Spec.IsValid())
 		{
 			AbilitySystem.ApplyGameplayEffectSpecToSelf(*Spec.Data);

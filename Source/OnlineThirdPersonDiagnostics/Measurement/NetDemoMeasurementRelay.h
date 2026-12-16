@@ -27,7 +27,8 @@ public:
 	 * report measures the same as a prompt one.
 	 */
 	UFUNCTION(Server, Reliable)
-	void ServerReportOwnerMarks(ENetDemoTimedMovement Movement, FGameplayTag InputTag, double PressSeconds, double MovementSeconds);
+	void ServerReportOwnerMarks(ENetDemoTimedMovement Movement, FGameplayTag InputTag, double PressSeconds,
+		double MovementSeconds);
 
 	/** Owning client -> server: when this client saw another player's character begin to move. Reliable, as above. */
 	UFUNCTION(Server, Reliable)

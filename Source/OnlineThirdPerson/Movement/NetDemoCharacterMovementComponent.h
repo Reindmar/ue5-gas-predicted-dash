@@ -55,8 +55,8 @@ public:
 	 * and server were in the corrected move: the mistake the jump makes up for, so a longer jump is the replay's own fault.
 	 * SecondsSinceMove is how long ago the client made that move: the answer is late by the ping.
 	 */
-	DECLARE_MULTICAST_DELEGATE_FourParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/, float /*JumpDistance*/,
-		float /*ErrorDistance*/, float /*SecondsSinceMove*/);
+	DECLARE_MULTICAST_DELEGATE_FourParams(FOnPositionCorrected, const UNetDemoCharacterMovementComponent& /*Movement*/,
+		float /*JumpDistance*/, float /*ErrorDistance*/, float /*SecondsSinceMove*/);
 	static ONLINETHIRDPERSON_API FOnPositionCorrected OnPositionCorrected;
 
 	/**
@@ -101,7 +101,8 @@ protected:
 	 * Owning client, called by the engine to send a move (unreliable). During a dash, and until the server has answered its
 	 * last move, the packet also repeats the last MaxRepeatedMoves moves, so the next one to arrive brings the lost ones too.
 	 */
-	virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove, const FSavedMove_Character* OldMove) override;
+	virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove,
+		const FSavedMove_Character* OldMove) override;
 
 	/**
 	 * Owning client: the server's answer to a move, an acknowledgement or a correction (unreliable). Detaches the request once a
@@ -110,9 +111,10 @@ protected:
 	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 
 	/** Owning client: a correction has arrived. Notes where the character stands before the engine moves it. */
-	virtual void OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp, FVector NewLocation,
-		FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData, FName NewBaseBoneName, bool bHasBase,
-		bool bBaseRelativePosition, uint8 ServerMovementMode, FVector ServerGravityDirection) override;
+	virtual void OnClientCorrectionReceived(FNetworkPredictionData_Client_Character& ClientData, float TimeStamp,
+		FVector NewLocation, FVector NewVelocity, FMovementBaseInterfaceData* NewMovementBaseInterfaceData,
+		FName NewBaseBoneName, bool bHasBase, bool bBaseRelativePosition, uint8 ServerMovementMode,
+		FVector ServerGravityDirection) override;
 
 	/** Owning client: replays the unanswered moves after a correction and reports how far the character was moved by it. */
 	virtual bool ClientUpdatePositionAfterServerUpdate() override;
@@ -130,9 +132,10 @@ protected:
 	 */
 	virtual void ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData) override;
 
-	/** Server: compares the client's position after a move with the server's and prepares the answer, sent at the end of the frame. */
-	virtual void ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& RelativeClientLocation,
-		FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode) override;
+	/** Server: compares the client's position after a move with its own and prepares the answer, sent at the end of the frame. */
+	virtual void ServerMoveHandleClientError(float ClientTimeStamp, float DeltaTime, const FVector& Accel,
+		const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData,
+		FName ClientBaseBoneName, uint8 ClientMovementMode) override;
 
 	/** Simulates one received move on the server, or one replayed move on the owning client. */
 	virtual void MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel) override;

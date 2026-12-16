@@ -45,8 +45,10 @@ void UNetDemoStopwatch::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	AbilityActivatedHandle = UNetDemoAbilitySystemComponent::OnAbilityActivatedByInput.AddUObject(this, &UNetDemoStopwatch::HandleAbilityActivatedByInput);
-	RootMotionHandle = UNetDemoCharacterMovementComponent::OnRootMotionStarted.AddUObject(this, &UNetDemoStopwatch::HandleRootMotionStarted);
+	AbilityActivatedHandle = UNetDemoAbilitySystemComponent::OnAbilityActivatedByInput.AddUObject(this,
+		&UNetDemoStopwatch::HandleAbilityActivatedByInput);
+	RootMotionHandle = UNetDemoCharacterMovementComponent::OnRootMotionStarted.AddUObject(this,
+		&UNetDemoStopwatch::HandleRootMotionStarted);
 	LeftGroundHandle = UNetDemoCharacterMovementComponent::OnLeftGround.AddUObject(this, &UNetDemoStopwatch::HandleLeftGround);
 	PostLoginHandle = FGameModeEvents::OnGameModePostLoginEvent().AddUObject(this, &UNetDemoStopwatch::HandlePostLogin);
 	LogoutHandle = FGameModeEvents::OnGameModeLogoutEvent().AddUObject(this, &UNetDemoStopwatch::HandleLogout);
@@ -73,7 +75,8 @@ void UNetDemoStopwatch::SetLocalRelay(ANetDemoMeasurementRelay* Relay)
 	LocalRelay = Relay;
 }
 
-void UNetDemoStopwatch::HandleAbilityActivatedByInput(const UNetDemoAbilitySystemComponent& AbilitySystem, const FGameplayTag& InputTag)
+void UNetDemoStopwatch::HandleAbilityActivatedByInput(const UNetDemoAbilitySystemComponent& AbilitySystem,
+	const FGameplayTag& InputTag)
 {
 	// The events are static, and Play In Editor keeps several worlds in one process: take only this world's.
 	if (AbilitySystem.GetWorld() == GetWorld())
@@ -93,7 +96,8 @@ void UNetDemoStopwatch::HandleLeftGround(const UNetDemoCharacterMovementComponen
 	MarkMovementStart(MovementComponent, ENetDemoTimedMovement::LeftGround);
 }
 
-void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent, ENetDemoTimedMovement Movement)
+void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent,
+	ENetDemoTimedMovement Movement)
 {
 	ACharacter* Character = MovementComponent.GetCharacterOwner();
 	if (!Character || MovementComponent.GetWorld() != GetWorld() || Character->GetGameTimeSinceCreation() < SpawnSettleSeconds)
@@ -116,7 +120,8 @@ void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementCompone
 			// Only a dash is started by an ability input. A movement that no fresh press explains is reported without one.
 			const bool bCausedByPress = Movement == ENetDemoTimedMovement::RootMotion
 				&& Now - LastPressSeconds < PressToMovementSeconds;
-			Relay->ServerReportOwnerMarks(Movement, bCausedByPress ? LastPressTag : FGameplayTag(), bCausedByPress ? LastPressSeconds : 0.0, Now);
+			const FGameplayTag PressTag = bCausedByPress ? LastPressTag : FGameplayTag();
+			Relay->ServerReportOwnerMarks(Movement, PressTag, bCausedByPress ? LastPressSeconds : 0.0, Now);
 		}
 		else
 		{
@@ -125,7 +130,8 @@ void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementCompone
 	}
 }
 
-void UNetDemoStopwatch::ReceiveOwnerMarks(ACharacter& Character, ENetDemoTimedMovement Movement, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds)
+void UNetDemoStopwatch::ReceiveOwnerMarks(ACharacter& Character, ENetDemoTimedMovement Movement,
+	const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds)
 {
 	if (!IsPlausibleClientTime(MovementSeconds))
 	{
@@ -146,7 +152,9 @@ void UNetDemoStopwatch::ReceiveObserverMark(ACharacter& Character, ENetDemoTimed
 {
 	// Another client can see the movement only after the server made it, so an observer's mark never opens a record.
 	// With several observers the record keeps the one who saw the movement first.
-	FNetDemoStopwatchRecord* Record = IsPlausibleClientTime(MovementSeconds) ? FindOpenRecord(Character, Movement, MovementSeconds) : nullptr;
+	FNetDemoStopwatchRecord* Record = IsPlausibleClientTime(MovementSeconds)
+		? FindOpenRecord(Character, Movement, MovementSeconds)
+		: nullptr;
 	if (Record && (Record->ObserverSeconds <= 0.0 || MovementSeconds < Record->ObserverSeconds))
 	{
 		Record->ObserverSeconds = MovementSeconds;
@@ -162,7 +170,8 @@ void UNetDemoStopwatch::AddFinishedRecord(const FNetDemoStopwatchRecord& Record)
 	}
 }
 
-FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOpenRecord(const ACharacter& Character, ENetDemoTimedMovement Movement, double MarkSeconds)
+FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOpenRecord(const ACharacter& Character,
+	ENetDemoTimedMovement Movement, double MarkSeconds)
 {
 	// A mark carries the time it was taken, so a late report still lands in the right record while that record is open.
 	for (FOpenRecord& Open : OpenRecords)
@@ -176,7 +185,8 @@ FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOpenRecord(const ACharacter& Cha
 	return nullptr;
 }
 
-FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOrAddOpenRecord(ACharacter& Character, ENetDemoTimedMovement Movement, double MarkSeconds)
+FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOrAddOpenRecord(ACharacter& Character, ENetDemoTimedMovement Movement,
+	double MarkSeconds)
 {
 	FNetDemoStopwatchRecord* Record = FindOpenRecord(Character, Movement, MarkSeconds);
 	return Record ? Record : AddOpenRecord(Character, Movement);
@@ -184,7 +194,8 @@ FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOrAddOpenRecord(ACharacter& Char
 
 FNetDemoStopwatchRecord* UNetDemoStopwatch::AddOpenRecord(ACharacter& Character, ENetDemoTimedMovement Movement)
 {
-	const int32 OpenForCharacter = Algo::CountIf(OpenRecords, [&Character](const FOpenRecord& Open) { return Open.Character == &Character; });
+	const int32 OpenForCharacter = Algo::CountIf(OpenRecords,
+		[&Character](const FOpenRecord& Open) { return Open.Character == &Character; });
 	if (OpenForCharacter >= MaxOpenRecordsPerCharacter)
 	{
 		return nullptr;
@@ -200,7 +211,8 @@ FNetDemoStopwatchRecord* UNetDemoStopwatch::AddOpenRecord(ACharacter& Character,
 	}
 
 	FTimerHandle TimerHandle;
-	GetWorld()->GetTimerManager().SetTimer(TimerHandle, FTimerDelegate::CreateUObject(this, &UNetDemoStopwatch::FinishRecord, Open.Id),
+	GetWorld()->GetTimerManager().SetTimer(TimerHandle,
+		FTimerDelegate::CreateUObject(this, &UNetDemoStopwatch::FinishRecord, Open.Id),
 		CollectSeconds, false);
 	return &Open.Record;
 }
