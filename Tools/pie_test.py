@@ -1235,7 +1235,7 @@ DASHES_PER_OUTAGE = 4
 OUTAGES = [(0.3, 0.5), (0.7, 0.5), (1.3, 0.5), (1.3, 1.0)]
 
 
-def outage_dash(report, outage, limit):
+def outage_dash(outage):
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
     yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
@@ -1265,8 +1265,7 @@ def outage_dash(report, outage, limit):
     seen = [correction for correction in corrections()[corrections_before:] if correction["jump"] > 0.5]
     return dict(way=on_server.get_actor_location().x - start, end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
                 moving=len(seen), largest=max((correction["jump"] for correction in seen), default=0.0), steps=steps, trace=trace,
-                lines=measurement_lines("Activation")[lines_before:],
-                cost=attribute_value(on_server, "Stamina"))
+                lines=measurement_lines("Activation")[lines_before:])
 
 
 def scenario_outage(report):
@@ -1278,7 +1277,7 @@ def scenario_outage(report):
         unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime %.2f" % limit)
         rows = []
         for _ in range(DASHES_PER_OUTAGE):
-            rows.append((yield from outage_dash(report, outage, limit)))
+            rows.append((yield from outage_dash(outage)))
         # The way the client loses is what lies between the limit and the moment the connection came back.
         expected = DASH_DISTANCE * (1.0 - max(0.0, min(outage, DASH_SECONDS) - limit) / DASH_SECONDS)
         for row in rows:
