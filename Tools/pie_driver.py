@@ -66,6 +66,15 @@ def wait_until(condition, timeout, what):
         yield
 
 
+def measure_frame_rate(seconds):
+    frames = 0
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        frames += 1
+        yield
+    return frames / seconds
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Worlds and characters
 # ----------------------------------------------------------------------------------------------------------------------
@@ -144,6 +153,10 @@ def distance_2d(a, b):
     return math.hypot(a.x - b.x, a.y - b.y)
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# The game's log
+# ----------------------------------------------------------------------------------------------------------------------
+
 def log_file_path():
     """The log this editor writes: the one named on the command line, or the project's default."""
     match = re.search(r'-abslog=(?:"([^"]+)"|(\S+))', unreal.SystemLibrary.get_command_line(), re.IGNORECASE)
@@ -175,6 +188,23 @@ def stopwatch_mark(line, machine):
     return float(match.group(1)) if match else None
 
 
+def corrections():
+    """All position corrections the game has logged so far: the jump on screen and the server's disagreement it made up
+    for (both cm), and the moment the client had made the corrected move (the PC's clock, seconds)."""
+    found = [re.search(r"jump=([0-9.]+) cm error=([0-9.]+) cm moved=([0-9.]+)", line) for line in measurement_lines("Correction")]
+    return [dict(jump=float(match.group(1)), error=float(match.group(2)), moved=float(match.group(3))) for match in found]
+
+
+def dash_window(record):
+    """The moves made between these two moments belong to the dash of this stopwatch record."""
+    pressed = float(re.search(r"pressed=([0-9.]+)", record).group(1))
+    return pressed, pressed + DASH_SECONDS + DASH_WINDOW_TAIL_SECONDS
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# The dash's numbers and the tolerances
+# ----------------------------------------------------------------------------------------------------------------------
+
 def dash_setting(name):
     """A number of the dash ability as the designer set it, so the checks follow the asset."""
     return unreal.get_default_object(unreal.load_asset("/Game/NetDemo/Abilities/GA_Dash").generated_class()).get_editor_property(name)
@@ -196,6 +226,10 @@ DASH_WINDOW_TAIL_SECONDS = 0.3
 
 # Two positions closer than this are the same place: the engine itself tolerates 1.7 cm between client and server.
 SAME_PLACE_CM = 5.0
+
+# ----------------------------------------------------------------------------------------------------------------------
+# The network: waiting for agreement, lag and loss
+# ----------------------------------------------------------------------------------------------------------------------
 
 # How long to wait for all machines to agree after something changed. Longer when the network is made bad.
 settle_seconds = 0.5
@@ -273,15 +307,6 @@ def let_frames_settle():
 def ping_milliseconds(client_world):
     state = local_character(client_world).get_editor_property("player_state")
     return state.get_ping_in_milliseconds()
-
-
-def measure_frame_rate(seconds):
-    frames = 0
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        frames += 1
-        yield
-    return frames / seconds
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -373,19 +398,6 @@ def check_agreement(report, name, client_world):
     mine = local_character(client_world)
     other_world = [world for world in client_worlds() if world != client_world][0]
     check_positions_agree(report, name, mine, same_character_in(server_world(), mine), same_character_in(other_world, mine))
-
-
-def corrections():
-    """All position corrections the game has logged so far: the jump on screen and the server's disagreement it made up
-    for (both cm), and the moment the client had made the corrected move (the PC's clock, seconds)."""
-    found = [re.search(r"jump=([0-9.]+) cm error=([0-9.]+) cm moved=([0-9.]+)", line) for line in measurement_lines("Correction")]
-    return [dict(jump=float(match.group(1)), error=float(match.group(2)), moved=float(match.group(3))) for match in found]
-
-
-def dash_window(record):
-    """The moves made between these two moments belong to the dash of this stopwatch record."""
-    pressed = float(re.search(r"pressed=([0-9.]+)", record).group(1))
-    return pressed, pressed + DASH_SECONDS + DASH_WINDOW_TAIL_SECONDS
 
 
 # ----------------------------------------------------------------------------------------------------------------------

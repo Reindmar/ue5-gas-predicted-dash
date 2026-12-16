@@ -224,7 +224,7 @@ REFUSED_DASHES = 5
 REFUSED_DASH_LEAST_DISTANCE = 8.0
 
 
-def refused_dash(report):
+def refused_dash():
     """One dash the server refuses. Returns how far the client's character got (cm) and when it was back (ms after the press)."""
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
@@ -261,7 +261,7 @@ def refused_dash(report):
 def refused_series(report, name, count):
     rows = []
     for _ in range(count):
-        rows.append((yield from refused_dash(report)))
+        rows.append((yield from refused_dash()))
     report.check("%s refusal: the server never moves the character" % name, all(row["server_moved"] < SAME_PLACE_CM for row in rows))
     report.check("%s refusal: the client always starts the dash and always comes back" % name,
                  all(row["farthest"] > REFUSED_DASH_LEAST_DISTANCE and row["back_after"] is not None for row in rows),
