@@ -10,12 +10,12 @@ public class OnlineThirdPerson : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"InputCore",
-			"EnhancedInput",
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks"
 		});
+
+		PrivateDependencyModuleNames.Add("EnhancedInput");
 
 		PublicIncludePaths.Add("OnlineThirdPerson");
 	}

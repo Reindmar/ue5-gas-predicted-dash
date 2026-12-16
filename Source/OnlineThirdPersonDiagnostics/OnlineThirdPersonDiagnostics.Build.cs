@@ -10,16 +10,13 @@ public class OnlineThirdPersonDiagnostics : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(new string[] {
+		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"GameplayTags"
-		});
-
-		PrivateDependencyModuleNames.AddRange(new string[] {
 			"EnhancedInput",
 			"GameplayAbilities",
+			"GameplayTags",
 			"InputCore",
 			"OnlineThirdPerson"
 		});
