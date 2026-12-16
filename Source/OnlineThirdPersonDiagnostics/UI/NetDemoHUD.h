@@ -3,13 +3,12 @@
 #include "GameFramework/HUD.h"
 #include "NetDemoHUD.generated.h"
 
-class UAbilitySystemComponent;
-struct FGameplayTagContainer;
-struct FNetDemoHudColumn;
+class FNetDemoHudCanvas;
+class UFont;
 
 /**
- * Draws the numbers the project is about: the state of the connection, the local character's attributes, tags, effects
- * and abilities, the stopwatch records, and a short line above every other character.
+ * Lays out what the project shows on screen: the story of the dash for somebody who has never worked on networking, and the
+ * state of the local character beside it.
  * Exists on each client for its own player only. Every frame it reads the ability system and the measurement subsystems
  * and changes nothing; no gameplay class knows it exists.
  */
@@ -19,18 +18,16 @@ class ANetDemoHUD : public AHUD
 	GENERATED_BODY()
 
 public:
+	ANetDemoHUD();
+
 	virtual void DrawHUD() override;
 
 private:
-	void DrawNetwork(FNetDemoHudColumn& Column) const;
-	void DrawStopwatch(FNetDemoHudColumn& Column) const;
-	void DrawAttributes(FNetDemoHudColumn& Column, const UAbilitySystemComponent& AbilitySystem) const;
-	void DrawTags(FNetDemoHudColumn& Column, const UAbilitySystemComponent& AbilitySystem) const;
-	void DrawEffects(FNetDemoHudColumn& Column, const UAbilitySystemComponent& AbilitySystem) const;
-	void DrawAbilities(FNetDemoHudColumn& Column, const UAbilitySystemComponent& AbilitySystem) const;
-	void DrawOtherCharacters();
+	void DrawNetwork(FNetDemoHudCanvas& HudCanvas) const;
+	void DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const;
+	void DrawOtherCharacters(FNetDemoHudCanvas& HudCanvas);
 	void DrawCrosshair();
 
-	/** The keys bound to an ability's input tag, as text; empty for an ability no key starts. */
-	FString DescribeKeys(const FGameplayTagContainer& SpecTags) const;
+	UPROPERTY()
+	TObjectPtr<const UFont> Typeface;
 };

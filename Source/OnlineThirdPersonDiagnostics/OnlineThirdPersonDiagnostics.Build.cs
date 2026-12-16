@@ -18,7 +18,9 @@ public class OnlineThirdPersonDiagnostics : ModuleRules
 			"GameplayAbilities",
 			"GameplayTags",
 			"InputCore",
-			"OnlineThirdPerson"
+			"OnlineThirdPerson",
+			"Slate",
+			"SlateCore"
 		});
 
 		PublicIncludePaths.Add("OnlineThirdPersonDiagnostics");
