@@ -38,7 +38,7 @@ public:
 
 protected:
 	/**
-	 * Server: where a client's activation request arrives, from the reliable RPC or, through ServeActivationRequestFromMove,
+	 * Server: where a client's activation request arrives, from the reliable RPC or, through HandleActivationRequestFromMove,
 	 * from a move. Ignores an RPC whose request also comes in moves.
 	 */
 	virtual void InternalServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityToActivate, bool InputPressed,
@@ -56,10 +56,10 @@ private:
 	 * it simulates that move, once for every move that repeats the request. The request is a client's word and goes
 	 * through every check the activation RPC goes through.
 	 */
-	void ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request);
+	void HandleActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request);
 
 	UNetDemoCharacterMovementComponent* GetMovement() const;
 
-	/** Server: the prediction key of the last request served from a move. Moves carry one request at a time and repeat it. */
-	FPredictionKey::KeyType LastKeyServedFromMove = 0;
+	/** Server: the prediction key of the last request handled from a move. Moves carry one request at a time and repeat it. */
+	FPredictionKey::KeyType LastKeyHandledFromMove = 0;
 };

@@ -3,13 +3,13 @@
 In an online game your own computer shows your dash at once, but the server has the last word and hears about it a moment
 later. If that message is lost on the way, the server does not know that you dashed and drags your character back; players
 call this rubber-banding. This project changes how the dash travels to the server: with 10% of the network packets lost, the
-server corrected 17 and 19 dashes of 50 in standard Unreal (two runs), and none here.
+server corrected about 36% of dashes in standard Unreal, and none here.
 
-![A dash seen from the side, twice. Top: stock GAS, the character is pulled back. Bottom: this project, it is not.](Media/before_after.gif)
+![A dash on the screen of the player who dashes, twice. Top: stock GAS, the character is pulled back. Bottom: this project, it is not.](Media/before_after.gif)
 
 **A short dropout at the worst moment.** Both halves show the screen of the player who dashes, from the side, and are
-aligned at the press of Q. A packet needs about 150 ms to the server and as long back, and for 120 ms from the press nothing
-gets through in either direction.
+aligned at the press of the dash key. With a 300 ms ping, a packet needs about 150 ms to the server and as long back, but what if
+nothing gets through in either direction for 120 ms right after the press?
 
 - **Top, stock GAS** (Unreal's Gameplay Ability System, its standard way to make abilities). The character dashes at once,
   because the player's computer does not wait for the server. The message "I dash" was in a lost packet, and the engine sends
@@ -22,27 +22,32 @@ gets through in either direction.
   server starts the dash at the player's moment, arrives at the same place, and has nothing to correct.
 
 **Why it is hard.** In Unreal, abilities and character movement reach the server separately, and the engine corrects the
-player for more than 1.7 cm of disagreement. At the speed of the dash that is about one millisecond. Delivering the request is
-not enough; the dash must also start and end at the same moment on both sides.
+player for more than 1.7 cm of disagreement by default. Raising that limit does not help: even ten times larger, at the
+speed of the dash it covers only about ten milliseconds. Delivering the request is not enough; the dash must also start and
+end at the same moment on both sides.
 
 ## Result
 
-Each cell holds two separate runs of 50 dashes ("a / b"), 1500 cm in 1 s each, with 150 ms of lag each way. A correction is an
-answer of the server that tells the player's computer "your character is not there but here".
+The picture above is one dropout of 120 ms, chosen to show the problem. To see how often it happens, 100 dashes were
+measured under two kinds of loss: 10% of packets lost at random, and a 50 ms blackout every 500 ms, in which no packet gets
+through. Each row puts two runs of 50 together; every dash covers 1500 cm in 1 s, with 150 ms of lag each way. A correction is
+an answer of the server that tells the player's computer "your character was not there but here".
 
-| Packet loss | Dash | Dashes corrected, of 50 | Largest jump on screen | Corrections during the dash | Of them, moved the character | Latest start on the server after the key press |
+| Packet loss | Dash | Dashes corrected, of 100 | Largest jump on screen | Corrections during the dash | Of them, moved the character | Latest start on the server after the key press |
 |---|---|---|---|---|---|---|
-| 10%, at random | stock GAS | 17 / 19 | 112 / 182 cm | 82 / 125 | 36 / 67 | 504 / 824 ms |
-| 10%, at random | **this project** | **0 / 0** | **0 / 0 cm** | **0 / 0** | **0 / 0** | 188 / 178 ms |
-| bursts: nothing for 50 ms out of every 500 ms | stock GAS | 6 / 9 | 130 / 112 cm | 63 / 95 | 35 / 51 | 533 / 526 ms |
-| bursts: nothing for 50 ms out of every 500 ms | **this project** | **0 / 0** | **0 / 0 cm** | **0 / 0** | **0 / 0** | 216 / 211 ms |
+| 10%, at random | BEFORE (stock GAS) | 36 | 182 cm | 207 | 103 | 824 ms |
+| | **AFTER (this project)** | **0** | **0 cm** | **0** | **0** | 188 ms |
+| 50 ms blackout every 500 ms | BEFORE (stock GAS) | 15 | 130 cm | 158 | 86 | 533 ms |
+| | **AFTER (this project)** | **0** | **0 cm** | **0** | **0** | 216 ms |
 
 - The median start on the server is the same for both, about 164-170 ms: the lag and a frame or two. The difference is in the
   dashes whose packets were lost.
-- Bursts of 120 ms, one run each: 96 corrections in 15 stock dashes, none with this project.
-- Dashing while running, under the 50 ms bursts: a correction moved the character in 3 and 6 stock dashes of 50, in none with
+- Dashing while running, under the 50 ms blackouts: a correction moved the character in 9 stock dashes of 100, in none with
   this project.
-- The stock dash here already has the replay fixes described below; without them its jumps are longer.
+- The project also fixes a few engine bugs that made corrections pull the character further than needed (see
+  [Corrections that moved the character too far](#corrections-that-moved-the-character-too-far)). All measurements were
+  made with these fixes on, including the "stock GAS" rows. So the whole difference in the table comes from the new way of
+  sending the dash.
 
 Measured with Unreal's own network emulation, a dedicated server and two clients on one PC (see
 [How it is measured](#how-it-is-measured)).
@@ -54,51 +59,64 @@ GAS sends that request as a *reliable RPC*, a message the engine repeats until i
 *moves*: small records of the player's input with the client's time, sent all the time and without a guarantee that they
 arrive. Three things go wrong when packets are lost:
 
-1. **The request is late.** A lost reliable RPC is resent about a round trip later. Until then the server simulates the
-   client's moves without the dash. The client also reports the end of its dash, and that report cuts the late one short.
-2. **The start is wrong even when the RPC arrives.** The move after a loss covers the lost time as well. The server starts
-   the dash at the last move it has and dashes through time in which the client was still walking.
-3. **The end is wrong.** Where the dash ends and braking begins, one long step and two short ones finish in different places.
+1. **The server starts the dash late.** If the packet with the request is lost, the engine sends it again only about a
+   round trip later. Until then the server moves the character without the dash. When the request finally arrives, the
+   server starts the dash that much later, so the client finishes first, and its message "my dash is over" stops the
+   server's dash before it covers the full distance.
+2. **The server starts the dash too early.** After a loss, the next move covers all the lost time at once, say 40 ms. The
+   client walked for 30 ms of them and pressed the key only in the last 10 ms. The server cannot see where inside those 40 ms
+   the press was, so it dashes through all of them, and the character goes too far.
+3. **The server ends the dash in another place.** Movement is calculated in steps, and the result depends on their length.
+   If the dash ends in the middle of the server's long step, the server counts it as dash to the end, while the client had
+   already started braking. They stop a few centimeters apart, and that is enough for a correction.
 
 ## How it is solved
 
 - **The request rides in the moves.** Every move from the first one of the dash carries the ability, its prediction key (the
   number by which client and server recognise the same activation), the direction and the client's time of the start, until
   the server answers such a move. The server serves the first copy through the same entry point as the RPC, so all GAS checks
-  apply. GAS still sends its RPC, marked so that the server ignores it: it arrives first and cannot say when the dash started.
-- **The server starts the dash when the client did.** If moves before the dash were lost, the server cuts its long step at
-  the client's start time: ordinary movement before it, the dash after it.
-- **Moves are repeated while the dash lasts.** Each packet brings the last eight moves again, until the server has answered
+  apply. (GAS still sends its RPC, as it must for every prediction key; the server ignores it, since it cannot say when the
+  dash started.)
+- **The server starts the dash when the client did.** When a move covers lost time, the server splits it at the moment
+  of the key press: first it moves the character as usual, then it starts the dash.
+- **Only during the dash, moves are repeated.** Each packet brings the last eight moves again, until the server has answered
   the last move of the dash, for at most a second after it, and the server simulates those it is missing. A packet then takes
-  121 bytes on average and 212 at most, instead of 16 for a character that mostly stands.
-- **A late dash is caught up with.** After a longer dropout the server gives the dash the client's clock, so both end
-  together, and simulates the part it has missed at once, up to `MaxAbilityCatchUpTime` (1 s, the whole dash).
+  121 bytes on average and 212 at most, instead of 16 for a character that mostly stands (at most about 21 KB/s, a fifth
+  of Unreal's default limit).
+- **A late dash is caught up with.** After a longer dropout the server counts the dash from the moment the client pressed
+  the key, not from the moment the request arrived, so both end together. The part it has missed it simulates at once, up
+  to `MaxAbilityCatchUpTime` (1 s, the whole dash).
 
-  | Nothing gets through, from the key press on | Catch-up limit | Distance on the server | Corrections that move the character |
+  | Blackout (on the key press) | Catch-up limit | Distance on the server | Corrections that move the character |
   |---|---|---|---|
-  | 0.3 s | 1.0 s | 1518-1522 cm | none |
   | 0.7 s | 1.0 s | 1515-1524 cm | none |
   | 1.3 s, longer than the dash | 1.0 s | 1511 cm | one, 3-14 cm |
   | 0.7 s | 0.5 s | 1336-1354 cm | one, 168-178 cm |
   | 1.3 s, longer than the dash | 0.5 s | 761 cm | one, 752-757 cm |
 
-- **Time on the run is counted once.** While nothing arrives, the engine lets the silent player's character run on by itself.
-  A dash pressed during that run would count the same time twice, as running and as dash, and end 38-147 cm too far. So the
-  server first goes back to where its own run began, repeats it up to the start of the dash, and dashes from there.
+- **Time on the run is counted once.** By default, if no moves arrive for 0.25 s, the server stops waiting and moves the
+  character itself, with the last input it has. Say the player was running and pressed the dash during that silence. By the
+  time the request arrives, the server has already counted that time as running, and the dash would count it again, so the
+  character would end too far. So the server goes back to where it began moving the character itself, runs it again up to
+  the moment of the key press with its own guessed input (even if the client's input was different), and starts the dash
+  from there.
 
-![A run, a dropout and a dash, twice. Top: stock GAS, the character is pulled back and stops short. Bottom: this project.](Media/run_outage.gif)
+![A run, a dropout and a dash on the screen of the player who dashes, twice. Top: stock GAS, the character is pulled back and stops short. Bottom: this project.](Media/run_outage.gif)
 
-**A longer dropout, on the run.** The same view and the same 150 ms each way. The character runs straight ahead for a second,
-then nothing gets through for 0.7 s, and Q is pressed 0.2 s into that silence. CONNECTION LOST counts how long the player's
+**A longer dropout, on the run.** The same view, the screen of the player who dashes, and the same 150 ms each way. The character runs straight ahead for a second,
+then nothing gets through for 0.7 s, and the dash is pressed 0.2 s into that silence. CONNECTION LOST counts how long the player's
 computer has heard nothing.
 
-- **Top, stock GAS.** The player sees a run and a dash. The server has received neither the request nor the moves; it only lets
-  the character run on. When the connection returns, the player is thrown back by a large jump and then by smaller ones. The
-  request arrives after that, and the dash it starts on the server is soon cut short by the client's report that its own dash
-  is over, so the character stops far short of the one below.
-- **Bottom, this project.** The first packet after the silence says when the dash began and in which direction. The server
-  returns to the point from which it had let the character run, runs it up to that moment, makes up for the missed part of the
-  dash and goes on together with the player.
+- **Top, stock GAS.** The player runs and dashes. The server has received neither the request nor the moves, so after 0.25 s,
+  by default, it moves the character on by itself, with the last input it had. When the connection returns, the player is
+  pulled back to where the run alone would have taken the character, by a large jump and then by smaller ones. The request
+  arrives after that. The server starts the dash late, and the client's report that its dash is over stops it soon after, so
+  the server dashes for only part of the distance, and on the player's screen the dash looks hardly faster than the run.
+- **Bottom, this project.** The first packet after the silence says when the dash began and in which direction. By then the
+  server has already moved the character on by itself from the point where it stopped hearing the client, and a dash added on
+  top would count that time twice, as running and as dash. So the server goes back to where, after 0.25 s of silence, it began
+  moving the character itself, runs the character again up to the moment of the key press with its own guessed input (even if
+  the client's input was different), makes up for the missed part of the dash and goes on together with the player.
 
 **This does not mean that any dropout goes unnoticed.** There is no correction in the lower half because the character ran
 straight: the server guessed that run correctly from the last input it had received. For the lost time it took only two things
@@ -124,8 +142,8 @@ engine is not modified. *Root motion* here is the engine's way to let an ability
 - a correction carries the position of one move and the dash time of the moment it is sent. With several moves in one frame
   these differ, because the engine's check for "the same frame" compares a `float` with a `double`.
 
-Test: the server is forced to send corrections about 20 times a second although nothing is wrong. The character used to jump
-by 250-300 cm; now by 0.
+To check this, the server was made to send a correction about 20 times a second even when the client was right. Such a
+correction should move nothing. Before these fixes the character jumped by 250-300 cm; now it moves by 0.
 
 ## Code tour
 
@@ -134,7 +152,7 @@ In reading order; each header explains its part before the code in the `.cpp` ne
 1. [`NetDemoAbility_Dash`](Source/OnlineThirdPerson/AbilitySystem/Abilities/NetDemoAbility_Dash.h): the dash itself, a predicted
    ability with a stock root motion task. It is the same in both modes.
 2. [`NetDemoAbilitySystemComponent`](Source/OnlineThirdPerson/AbilitySystem/NetDemoAbilitySystemComponent.h): from a key press to
-   an activation. In the `.cpp`, `ActivateWithPayload` sends the request, `ServeActivationRequestFromMove` receives it.
+   an activation. In the `.cpp`, `ActivateWithPayload` sends the request, `HandleActivationRequestFromMove` receives it.
 3. [`NetDemoCharacterMovementComponent`](Source/OnlineThirdPerson/Movement/NetDemoCharacterMovementComponent.h): the whole story
    of a dash over a bad network, listed at the top of the header. In the `.cpp`, `ServerMove_PerformMovement`,
    `GoBackToStart` and `CatchUpWithClient` are the heart of it.
@@ -228,8 +246,8 @@ move was made between the key press and 0.3 s after the end of the dash.
 | `RunPieTest.bat` | plays every ability on a clean network and checks server and both clients |
 | `RunPieTest.bat badnet` | the same with lag and loss: everybody must agree again after every action |
 | `RunPieTest.bat series after` | 50 dashes, 10% of packets lost at random |
-| `RunPieTest.bat bursts after` | 50 dashes, no packets for 50 ms out of every 500 ms |
-| `RunPieTest.bat runbursts after` | the same bursts, dashing while running |
+| `RunPieTest.bat bursts after` | 50 dashes, a 50 ms blackout every 500 ms |
+| `RunPieTest.bat runbursts after` | the same blackouts, dashing while running |
 | `RunPieTest.bat replay` | forced corrections without an error: the replay must not shift the character |
 | `RunPieTest.bat outage after` | the connection is lost at the key press for 0.3, 0.7 and 1.3 s |
 | `RunPieTest.bat runoutage after` | the same for 0.7 s on the run, with the dash pressed 0.2 and 0.4 s into it |
@@ -275,7 +293,7 @@ To see the difference, press 2, dash a few times, press M and dash again:
 | M | switches between the stock dash and this project's (console variable `netdemo.Mode`, 0 and 1) |
 | 1 | good network |
 | 2 | 140-160 ms of lag each way, 10% of packets lost at random |
-| 3 | the same lag, no packets for 50 ms out of every 500 ms |
+| 3 | the same lag, a 50 ms blackout every 500 ms |
 | B | drops this client's connection for 0.7 s |
 
 The network keys act on both clients, so the other player sees a late picture as well. The automatic tests make only the first

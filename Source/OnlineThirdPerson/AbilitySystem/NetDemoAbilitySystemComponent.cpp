@@ -31,7 +31,7 @@ void UNetDemoAbilitySystemComponent::InitAbilityActorInfo(AActor* InOwnerActor, 
 	// On a client this never fires: only the server receives moves.
 	if (UNetDemoCharacterMovementComponent* Movement = GetMovement())
 	{
-		Movement->OnAbilityRequestReceived.BindUObject(this, &UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove);
+		Movement->OnAbilityRequestReceived.BindUObject(this, &UNetDemoAbilitySystemComponent::HandleActivationRequestFromMove);
 	}
 }
 
@@ -137,15 +137,15 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 	return bActivated;
 }
 
-void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request)
+void UNetDemoAbilitySystemComponent::HandleActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request)
 {
 	// The client gives every activation a new prediction key, so a copy is recognised by its key and dropped, whatever the
 	// answer to the first one was.
-	if (Request.PredictionKey.Current == LastKeyServedFromMove)
+	if (Request.PredictionKey.Current == LastKeyHandledFromMove)
 	{
 		return;
 	}
-	LastKeyServedFromMove = Request.PredictionKey.Current;
+	LastKeyHandledFromMove = Request.PredictionKey.Current;
 
 	// The entry point the activation RPC ends in, so a request from a move passes the same checks and gets the same answer.
 	FGameplayEventData Payload;
