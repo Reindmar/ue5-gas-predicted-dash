@@ -28,6 +28,7 @@ def choose_scenario(arguments):
         "bursts": pie_measurements.scenario_bursts,
         "runbursts": pie_measurements.scenario_run_bursts,
         "outage": pie_measurements.scenario_outage,
+        "runoutage": pie_measurements.scenario_run_outage,
         "replay": pie_measurements.scenario_replay,
         "refusal": pie_measurements.scenario_refusal,
         "jumps": pie_measurements.scenario_jumps,

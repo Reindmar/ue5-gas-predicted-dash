@@ -15,9 +15,11 @@ class UAbilitySystemComponent;
  * A dash over a bad network, in the order things happen:
  *   owning client   SendAbilityRequestInMoves    the dash has started here; every move now says so, and when;
  *                   CallServerMovePacked         every packet also repeats the last moves, in case they were lost;
- *   server          ServerMove_HandleMoveData    simulates the moves it has missed;
+ *   server          ForcePositionUpdate          while nothing arrives, the character walks on; remembers from where;
+ *                   ServerMove_HandleMoveData    simulates the moves it has missed;
  *                   ServerMove_PerformMovement   starts the dash at the client's moment of the start;
- *                   CatchUpWithClient            after a longer silence, simulates the missed part of the dash;
+ *                   GoBackToStart                after a longer silence, takes back the walking past that moment;
+ *                   CatchUpWithClient            and simulates the missed part of the dash;
  *   owning client   ClientHandleMoveResponse     the server has answered, the request stops travelling.
  * What a move and a packet look like is in NetDemoCharacterMoves.h, the work-arounds for corrections in NetDemoCorrections.h.
  *
@@ -93,6 +95,12 @@ public:
 	virtual void ResetPredictionData_Client() override;
 	virtual void ResetPredictionData_Server() override;
 
+	/**
+	 * Server: called by the engine (APlayerController::TickActor) every 0.25 s while no moves arrive from the client, for at most
+	 * a second. The character walks on with its last input, so going silent does not stop it.
+	 */
+	virtual bool ForcePositionUpdate(float DeltaTime) override;
+
 protected:
 	// The engine keeps older versions of these two functions under the same names.
 	using Super::OnClientCorrectionReceived;
@@ -166,10 +174,19 @@ private:
 	void StartRequestedAbility(const FNetDemoNetworkMoveData& Move);
 
 	/**
+	 * Server: when the engine has walked the silent client's character past the start of the dash, puts it back and walks only
+	 * up to the start. Otherwise that time would count twice, as walking and as dash.
+	 */
+	void GoBackToStart(FRootMotionSource& Source, float StartTimeStamp);
+
+	/**
 	 * Server: when a dash was requested too late for the engine's own step, simulates the missed part of it, up to a limit, and
 	 * sets its clock to the client's, so that both end together.
 	 */
 	void CatchUpWithClient(FRootMotionSource& Source, float StartTimeStamp, float MoveTimeStamp);
+
+	/** Server: moves the character on in short steps, as the engine makes them itself: it stops at walls and follows the ground. */
+	void SimulateInSteps(float Seconds);
 
 	/** Server: how much time the engine itself will simulate for a move that arrives now. */
 	float GetEngineStep(float MoveTimeStamp) const;
@@ -236,6 +253,20 @@ private:
 
 	/** Server: world time when that move arrived. */
 	double LastAcceptedMoveSeconds = 0.0;
+
+	struct FForcedWalk
+	{
+		/** The client's clock, the place and the velocity from which the engine began to move the character on its own. */
+		float StartTimeStamp = 0.f;
+		FVector StartLocation = FVector::ZeroVector;
+		FVector StartVelocity = FVector::ZeroVector;
+
+		/** Where it has brought the character so far. */
+		FVector EndLocation = FVector::ZeroVector;
+	};
+
+	/** Server: how the engine has moved the character on the ground since the last accepted move, while nothing arrived. */
+	TOptional<FForcedWalk> ForcedWalk;
 
 	/** The moves of the packet being written on the owning client or read on the server. */
 	FNetDemoNetworkMoveDataContainer PacketMoves;

@@ -54,6 +54,7 @@ void UNetDemoCharacterMovementComponent::ResetPredictionData_Server()
 
 	LastAcceptedMoveTimeStamp = 0.f;
 	LastAcceptedMoveSeconds = GetWorld()->GetTimeSeconds();
+	ForcedWalk.Reset();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -218,6 +219,30 @@ void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharact
 // Server: the moves that arrive and the abilities they ask for
 // ---------------------------------------------------------------------------------------------------------------------
 
+bool UNetDemoCharacterMovementComponent::ForcePositionUpdate(float DeltaTime)
+{
+	// If anything else has moved the character since, a respawn for example, the way back must not lead across that.
+	if (ForcedWalk && ForcedWalk->EndLocation != UpdatedComponent->GetComponentLocation())
+	{
+		ForcedWalk.Reset();
+	}
+	if (!ForcedWalk && IsMovingOnGround())
+	{
+		ForcedWalk.Emplace();
+		ForcedWalk->StartTimeStamp = GetPredictionData_Server_Character()->CurrentClientTimeStamp;
+		ForcedWalk->StartLocation = UpdatedComponent->GetComponentLocation();
+		ForcedWalk->StartVelocity = Velocity;
+	}
+
+	const bool bMoved = Super::ForcePositionUpdate(DeltaTime);
+
+	if (ForcedWalk)
+	{
+		ForcedWalk->EndLocation = UpdatedComponent->GetComponentLocation();
+	}
+	return bMoved;
+}
+
 void UNetDemoCharacterMovementComponent::ServerMove_HandleMoveData(const FCharacterNetworkMoveDataContainer& MoveDataContainer)
 {
 	// The engine reads every packet into PacketMoves, so the repeated moves are there and not in the argument's own type. Most
@@ -250,6 +275,7 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 		}
 		LastAcceptedMoveTimeStamp = Move.TimeStamp;
 		LastAcceptedMoveSeconds = GetWorld()->GetTimeSeconds();
+		ForcedWalk.Reset();
 	}
 
 	Super::ServerMove_PerformMovement(MoveData);
@@ -288,8 +314,36 @@ void UNetDemoCharacterMovementComponent::StartRequestedAbility(const FNetDemoNet
 	{
 		// Keeps the source alive: catching up may end the dash and remove it.
 		const TSharedPtr<FRootMotionSource> Source = PendingSources.Last();
+		GoBackToStart(*Source, Move.AbilityRequest.StartTimeStamp);
 		CatchUpWithClient(*Source, Move.AbilityRequest.StartTimeStamp, Move.TimeStamp);
 	}
+}
+
+void UNetDemoCharacterMovementComponent::GoBackToStart(FRootMotionSource& Source, float StartTimeStamp)
+{
+	FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
+	const bool bWalkedPastStart = ForcedWalk
+		&& StartTimeStamp >= ForcedWalk->StartTimeStamp
+		&& StartTimeStamp < ServerData.CurrentClientTimeStamp;
+	const bool bNothingElseMovedIt = ForcedWalk
+		&& IsMovingOnGround()
+		&& ForcedWalk->EndLocation == UpdatedComponent->GetComponentLocation();
+	if (!bWalkedPastStart || !bNothingElseMovedIt)
+	{
+		return;
+	}
+	UE_LOG(LogNetDemo, Log, TEXT("Activation: the server had walked %.0f ms past the start, going back"),
+		(ServerData.CurrentClientTimeStamp - StartTimeStamp) * 1000.f);
+
+	UpdatedComponent->SetWorldLocation(ForcedWalk->StartLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	UpdateFloorFromAdjustment();
+	Velocity = ForcedWalk->StartVelocity;
+	ServerData.CurrentClientTimeStamp = StartTimeStamp;
+	Source.StartTime = StartTimeStamp;
+
+	// The dash is put aside for these steps: a source that has not started yet holds the character still.
+	const TGuardValue<TArray<TSharedPtr<FRootMotionSource>>> DashPutAside(CurrentRootMotion.PendingAddRootMotionSources, {});
+	SimulateInSteps(StartTimeStamp - ForcedWalk->StartTimeStamp);
 }
 
 void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& Source, float StartTimeStamp, float MoveTimeStamp)
@@ -320,13 +374,10 @@ void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& So
 		TimeSinceStart * 1000.f, CatchUpTime * 1000.f, bEndedOnClient ? TEXT(", the client's dash is over") : TEXT(""));
 
 	// A source holds still until its start time has come (FRootMotionSourceGroup::PrepareRootMotion), so the start is put
-	// before this step. Short steps, as the engine makes them itself: the character stops at walls and follows the ground.
+	// before this step.
 	FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
 	Source.StartTime = ServerData.CurrentClientTimeStamp - CatchUpTime;
-	for (float TimeLeft = CatchUpTime; TimeLeft > MIN_TICK_TIME; TimeLeft -= MaxSimulationTimeStep)
-	{
-		PerformMovement(FMath::Min(TimeLeft, MaxSimulationTimeStep));
-	}
+	SimulateInSteps(CatchUpTime);
 
 	// The dash's clock is the client's, however much was caught up. A dash that is over for the client is over here too, and
 	// the engine gets the time since its end for ordinary movement.
@@ -342,6 +393,14 @@ void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& So
 		Source.SetTime(MissedTime);
 	}
 	ServerData.CurrentClientTimeStamp = FMath::Max(ServerData.CurrentClientTimeStamp, MoveTimeStamp - EngineTime);
+}
+
+void UNetDemoCharacterMovementComponent::SimulateInSteps(float Seconds)
+{
+	for (float TimeLeft = Seconds; TimeLeft > MIN_TICK_TIME; TimeLeft -= MaxSimulationTimeStep)
+	{
+		PerformMovement(FMath::Min(TimeLeft, MaxSimulationTimeStep));
+	}
 }
 
 float UNetDemoCharacterMovementComponent::GetEngineStep(float MoveTimeStamp) const

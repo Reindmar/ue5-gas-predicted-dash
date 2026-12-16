@@ -407,3 +407,63 @@ def scenario_outage(report):
                      "expected %s cm and a short slide" % [round(way_that_counts(value, limit)) for value in late])
     unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime -1")
     yield from two_dashes_in_one_outage(report)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Outage on the run: the connection is lost while the character runs, and the dash is pressed a moment later. The server
+# has moved the silent client's character by itself meanwhile, so part of that time is already spent when the dash arrives.
+# ----------------------------------------------------------------------------------------------------------------------
+
+RUN_OUTAGE = 0.7
+
+# How long the character has been running without a connection when the dash is pressed, seconds.
+RUN_BEFORE_DASH = (0.2, 0.4)
+
+# The step a player may see after such an outage, cm.
+RUN_OUTAGE_STEP_CM = 20.0
+
+
+def run_outage_dash(run_before_dash):
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until_dash_is_ready(mine, on_server)
+    corrections_before = len(corrections())
+    records_before = len(stopwatch_records("RootMotion"))
+    lines_before = len(measurement_lines("Activation"))
+    yield from let_frames_settle()
+    press(first, "W")
+    # Starting to run costs a correction of its own; it must be over before the connection is lost.
+    yield from wait_seconds(1.0)
+    unreal.SystemLibrary.execute_console_command(first, "net pktlossburst=%d" % (RUN_OUTAGE * 1000.0))
+    yield from wait_seconds(run_before_dash)
+    yield from hold(first, "Q", 0.1)
+    yield from wait_seconds(RUN_ON_SECONDS)
+    release(first, "W")
+    yield from wait_seconds(2.0)
+    start, end = dash_window(stopwatch_records("RootMotion")[records_before:][-1])
+    moving = [correction["jump"] for correction in corrections()[corrections_before:]
+              if correction["jump"] > MOVED_CM and start <= correction["moved"] <= end]
+    return dict(moving=moving, end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
+                lines=measurement_lines("Activation")[lines_before:])
+
+
+def scenario_run_outage(report):
+    if MODE != "after":
+        raise ValueError("only the dash of the after mode catches up: RunPieTest.bat runoutage after")
+    yield from start_play(report)
+    yield from make_network_bad(report, client_worlds()[0])
+    for run_before_dash in RUN_BEFORE_DASH:
+        name = "outage on the run, dash after %.1f s" % run_before_dash
+        rows = []
+        for _ in range(DASHES_PER_OUTAGE):
+            rows.append((yield from run_outage_dash(run_before_dash)))
+        for row in rows:
+            report.info("%s: corrections that moved the character, cm: %s; %s"
+                        % (name, [round(jump, 1) for jump in row["moving"]], " | ".join(row["lines"])))
+        # Otherwise the dash was pressed or heard of too soon, and the run says nothing about this case.
+        report.check("%s: the server had walked past the start" % name,
+                     all("walked" in " ".join(row["lines"]) for row in rows))
+        report.check("%s: at most one correction moves the character" % name, all(len(row["moving"]) <= 1 for row in rows))
+        report.check("%s: it moves it by less than %.0f cm" % (name, RUN_OUTAGE_STEP_CM),
+                     all(jump < RUN_OUTAGE_STEP_CM for row in rows for jump in row["moving"]))
+        report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < SAME_PLACE_CM for row in rows))
