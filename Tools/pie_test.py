@@ -32,6 +32,7 @@ def choose_scenario(arguments):
         "replay": pie_measurements.scenario_replay,
         "refusal": pie_measurements.scenario_refusal,
         "capture": pie_measurements.scenario_capture,
+        "capturerun": pie_measurements.scenario_capture_run,
         "jumps": pie_measurements.scenario_jumps,
         "jumpbursts": pie_measurements.scenario_jump_bursts,
     }

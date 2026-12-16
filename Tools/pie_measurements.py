@@ -475,10 +475,8 @@ def scenario_run_outage(report):
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Capture: films a few dashes from the side for the picture in README.md. Run it in both modes, then Tools/make_gif.py.
+# Capture: films one dash from the side for the pictures in README.md. Run it in both modes, then Tools/make_gif.py.
 # ----------------------------------------------------------------------------------------------------------------------
-
-CAPTURED_DASHES = 3
 
 # The second client: the first one plays inside the editor's own window, only the second has a window to film.
 FILMED_PLAYER = 1
@@ -493,32 +491,31 @@ CAPTURE_BURST_MILLISECONDS = 120
 CAPTURE_LAG = ("NetEmulation.PktLag 150", "NetEmulation.PktLagVariance 10",
                "NetEmulation.PktIncomingLagMin 140", "NetEmulation.PktIncomingLagMax 160")
 
-# Beside the lane, so that a dash crosses the picture from left to right above the text of the HUD.
-CAPTURE_CAMERA = unreal.Transform(location=unreal.Vector(-2250.0, LANE_START[1] + 1600.0, 490.0),
-                                  rotation=unreal.Rotator(pitch=-18.6, yaw=-90.0, roll=0.0))
 CAPTURE_FIELD_OF_VIEW = 60.0
-
-# Capsules of corrections (p.NetShowCorrections) stay for this long. Those of the teleport to the start must be gone.
-CAPSULE_SECONDS = 2.0
-
-
-def set_the_scene(client_world):
-    """A camera that stands still and marks on the floor every five metres. They exist on the filmed client only."""
-    spawn = unreal.NetDemoFilmingLibrary.spawn_for_filming
-    camera = spawn(client_world, unreal.CameraActor, CAPTURE_CAMERA)
-    camera.camera_component.set_field_of_view(CAPTURE_FIELD_OF_VIEW)
-    for metres in (0, 5, 10, 15):
-        place_on_floor = unreal.Vector(LANE_START[0] + metres * 100.0, LANE_START[1] + 120.0, 5.0)
-        mark = spawn(client_world, unreal.TextRenderActor, unreal.Transform(location=place_on_floor, rotation=unreal.Rotator(yaw=90.0)))
-        mark.text_render.set_text("%d m" % metres)
-        mark.text_render.set_world_size(60.0)
-        mark.text_render.set_text_render_color(unreal.Color(r=10, g=10, b=10, a=255))
-        mark.text_render.set_horizontal_alignment(unreal.HorizTextAligment.EHTA_CENTER)
-    unreal.GameplayStatics.get_player_controller(client_world, 0).set_view_target_with_blend(camera)
-
 
 # Without blur and ghosts a fast character stays sharp in every frame, and without grain a GIF of it is smaller.
 CAPTURE_PICTURE = ("r.MotionBlurQuality 0", "r.AntiAliasingMethod 1", "r.FilmGrain 0", "r.Tonemapper.GrainQuantization 0")
+
+
+def camera_beside_lane(middle, distance, height, pitch):
+    """A camera that sees a dash cross the picture from left to right. Middle is the point of the lane before it, cm from the start."""
+    return unreal.Transform(location=unreal.Vector(LANE_START[0] + middle, LANE_START[1] + distance, height),
+                            rotation=unreal.Rotator(pitch=pitch, yaw=-90.0, roll=0.0))
+
+
+def set_the_scene(client_world, camera_transform, metres_shown):
+    """A camera that stands still and marks on the floor every five metres. They exist on the filmed client only."""
+    spawn = unreal.NetDemoFilmingLibrary.spawn_for_filming
+    camera = spawn(client_world, unreal.CameraActor, camera_transform)
+    camera.camera_component.set_field_of_view(CAPTURE_FIELD_OF_VIEW)
+    for metres in range(0, metres_shown + 1, 5):
+        place_on_floor = unreal.Vector(LANE_START[0] + metres * 100.0, LANE_START[1] + 120.0, 5.0)
+        mark = spawn(client_world, unreal.TextRenderActor, unreal.Transform(location=place_on_floor, rotation=unreal.Rotator(yaw=90.0)))
+        mark.text_render.set_text("%d m" % metres)
+        mark.text_render.set_world_size(4.0 * metres_shown)
+        mark.text_render.set_text_render_color(unreal.Color(r=10, g=10, b=10, a=255))
+        mark.text_render.set_horizontal_alignment(unreal.HorizTextAligment.EHTA_CENTER)
+    unreal.GameplayStatics.get_player_controller(client_world, 0).set_view_target_with_blend(camera)
 
 
 def find_filmed_window():
@@ -590,50 +587,75 @@ def start_recording(window, name):
     return recorder, started[0]
 
 
-def captured_dash():
-    """One dash with the connection lost in the frame of the key press. Returns the PC's clock at the press."""
-    filmed = client_worlds()[FILMED_PLAYER]
-    mine, on_server, _ = yield from lane_setup(FILMED_PLAYER)
-    yield from wait_until_dash_is_ready(mine, on_server)
-    # The teleport is corrected a round trip later, and the piece cut out of the film begins before the press.
-    yield from wait_seconds(CAPSULE_SECONDS + 1.0)
-    yield from face_lane(filmed)
-    unreal.SystemLibrary.execute_console_command(filmed, "net pktlossburst=%d" % CAPTURE_BURST_MILLISECONDS)
+def press_q_and_note_the_time(filmed):
     press(filmed, "Q")
     pressed_at = time.time()
     yield from wait_seconds(0.1)
     release(filmed, "Q")
-    yield from wait_seconds(2.5)
     return pressed_at
 
 
-def scenario_capture(report):
+def standing_dash(filmed):
+    """The connection is lost for a moment in the frame of the key press. Returns the PC's clock at the press."""
+    yield from face_lane(filmed)
+    yield from wait_seconds(1.0)
+    unreal.SystemLibrary.execute_console_command(filmed, "net pktlossburst=%d" % CAPTURE_BURST_MILLISECONDS)
+    return (yield from press_q_and_note_the_time(filmed))
+
+
+def running_dash(filmed):
+    """The same run as run_outage_dash makes. Returns the PC's clock at the press of Q."""
+    yield from wait_seconds(0.5)
+    press(filmed, "W")
+    yield from wait_seconds(1.0)
+    unreal.SystemLibrary.execute_console_command(filmed, "net pktlossburst=%d" % (RUN_OUTAGE * 1000.0))
+    yield from wait_seconds(RUN_BEFORE_DASH[0])
+    pressed_at = yield from press_q_and_note_the_time(filmed)
+    yield from wait_seconds(RUN_ON_SECONDS)
+    release(filmed, "W")
+    return pressed_at
+
+
+def film(report, name, camera_transform, metres_shown, capsule_seconds, action):
+    """Films one dash and leaves the recording and the moment of the key press for Tools/make_gif.py.
+    The engine draws a capsule for each correction (p.NetShowCorrections): red where the client was, green where the server put it."""
     yield from start_play(report)
     filmed = client_worlds()[FILMED_PLAYER]
-    for command in CAPTURE_LAG + CAPTURE_PICTURE + ("p.NetShowCorrections 1", "p.NetCorrectionLifetime %.1f" % CAPSULE_SECONDS, "netdemo.HudForVideo 1"):
+    for command in CAPTURE_LAG + CAPTURE_PICTURE + (
+            "p.NetShowCorrections 1", "p.NetCorrectionLifetime %.1f" % capsule_seconds, "netdemo.HudForVideo 1"):
         unreal.SystemLibrary.execute_console_command(filmed, command)
-    set_the_scene(filmed)
+    set_the_scene(filmed, camera_transform, metres_shown)
     window = find_filmed_window()
     prepare_window(filmed, window)
-    yield from wait_seconds(4.0)
+    mine, on_server, _ = yield from lane_setup(FILMED_PLAYER)
+    yield from wait_until_dash_is_ready(mine, on_server)
+    # The capsules of the teleport to the start must be gone before the film begins.
+    yield from wait_seconds(capsule_seconds + 2.0)
     picture = unreal.WidgetLayoutLibrary.get_viewport_size(filmed)
-    report.check("capture: the picture has the right size", (int(picture.x), int(picture.y)) == CAPTURE_SIZE, "%s" % picture)
+    report.check("%s: the picture has the right size" % name, (int(picture.x), int(picture.y)) == CAPTURE_SIZE, "%s" % picture)
 
-    name = "capture_" + MODE
-    os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
-    recorder, started = yield from start_recording(window, name)
-    report.info("capture: recording started at %.3f" % started)
     corrections_before = len(corrections())
-    presses = []
-    for _ in range(CAPTURED_DASHES):
-        presses.append((yield from captured_dash()))
-        report.info("capture: Q pressed at %.3f, %.3f s into the recording" % (presses[-1], presses[-1] - started))
+    os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
+    recorder, started = yield from start_recording(window, name + "_" + MODE)
+    report.info("%s: recording started at %.3f" % (name, started))
+    pressed = yield from action(filmed)
+    report.info("%s: Q pressed at %.3f, %.3f s into the recording" % (name, pressed, pressed - started))
+    yield from wait_seconds(3.0)
     recorder.stdin.write(b"q")
     recorder.stdin.close()
     yield from wait_until(lambda: recorder.poll() is not None, 20.0, "ffmpeg to finish the file")
 
-    with open(os.path.join(SCREENSHOT_FOLDER, name + ".json"), "w") as file:
-        json.dump(dict(presses=[pressed - started for pressed in presses], burst=CAPTURE_BURST_MILLISECONDS), file)
-    report.check("capture: the recording is complete", recorder.returncode == 0)
+    with open(os.path.join(SCREENSHOT_FOLDER, "%s_%s.json" % (name, MODE)), "w") as file:
+        json.dump(dict(press=pressed - started), file)
+    report.check("%s: the recording is complete" % name, recorder.returncode == 0)
     jumps = [correction["jump"] for correction in corrections()[corrections_before:] if correction["jump"] > MOVED_CM]
-    report.info("capture: corrections that moved the character, the teleports to the start included, cm: %s" % [round(jump) for jump in jumps])
+    report.info("%s: corrections that moved the character, cm: %s" % (name, [round(jump, 1) for jump in jumps]))
+
+
+def scenario_capture(report):
+    yield from film(report, "capture", camera_beside_lane(750.0, 1600.0, 490.0, -18.6), 15, 2.0, standing_dash)
+
+
+def scenario_capture_run(report):
+    # Short-lived capsules: the pulled back character comes to rest among them.
+    yield from film(report, "capturerun", camera_beside_lane(1250.0, 2510.0, 850.0, -21.4), 25, 0.7, running_dash)
