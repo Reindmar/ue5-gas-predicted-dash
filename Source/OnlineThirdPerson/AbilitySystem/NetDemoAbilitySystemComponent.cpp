@@ -96,7 +96,7 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 }
 
 bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability,
-	const FGameplayTag& InputTag, FGameplayEventData& Payload)
+	const FGameplayTag& InputTag, const FGameplayEventData& Payload)
 {
 	// The host of a listen server has nobody to send moves to.
 	UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());

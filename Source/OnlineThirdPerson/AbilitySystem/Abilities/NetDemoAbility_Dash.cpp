@@ -40,16 +40,15 @@ void UNetDemoAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	}
 
 	UAbilityTask_ApplyRootMotionConstantForce* DashTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
-		this, NAME_None, Direction, Distance / Duration, Duration, false, nullptr,
-		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, SpeedLimitOnFinish, false);
+		this, NAME_None, Direction, Distance / Duration, Duration, /*bIsAdditive*/ false, /*StrengthOverTime*/ nullptr,
+		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, SpeedLimitOnFinish, /*bEnableGravity*/ false);
 	DashTask->OnFinish.AddDynamic(this, &UNetDemoAbility_Dash::OnDashFinished);
 	DashTask->ReadyForActivation();
 }
 
 void UNetDemoAbility_Dash::OnDashFinished()
 {
-	// Each side ends when its own copy of the source has run its full time; the server's copy advances only while the
-	// client's moves arrive. The client also reports the end (reliable ServerEndAbility), and the server obeys that report
-	// even when its own copy has not finished: in the "before" mode this cuts a dash short that started late.
+	// The client also reports its end by a reliable RPC, and the server then ends its own dash, finished or not. In the
+	// "before" mode this cuts a dash short that started late.
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }

@@ -24,9 +24,10 @@ struct FNetDemoEffectToApply
 };
 
 /**
- * Base class of the project's abilities. It adds two things to UGameplayAbility. An ability may attach data gathered on the
- * owning client (aim direction, hit targets) to its activation request, so the request and its data travel in one reliable
- * RPC and can never arrive apart. And effects are shared: an ability applies them with numbers of its own, the cooldown included.
+ * Base class of the project's abilities. It adds to UGameplayAbility:
+ *   data gathered on the owning client (aim direction, hit target) that travels with the activation request, never apart from it;
+ *   the choice to send that request inside character moves;
+ *   shared effects, the cooldown included, applied with numbers of the ability's own.
  * Instances exist on the owning client and on the server, never on other clients.
  */
 UCLASS(Abstract)

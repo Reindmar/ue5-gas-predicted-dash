@@ -98,7 +98,7 @@ bool UNetDemoAbility_TraceAttack::CanHitTarget(const AActor& Attacker, const AAc
 	}
 
 	// The server does not repeat the client's trace: by now both characters stand elsewhere. It only refuses
-	// what could not have been a fair hit: a target too far away or behind a wall.
+	// what could not have been a fair hit: a target too far away or behind a wall. The direction of aim is not checked.
 	const float MaxDistance = Range + TraceRadius + ServerRangeTolerance;
 	if (FVector::DistSquared(Attacker.GetActorLocation(), Target.GetActorLocation()) > FMath::Square(MaxDistance))
 	{

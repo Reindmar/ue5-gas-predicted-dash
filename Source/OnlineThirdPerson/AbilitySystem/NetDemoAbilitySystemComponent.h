@@ -42,7 +42,7 @@ private:
 	void ActivateFromInput(const FGameplayAbilitySpec& Spec, const FGameplayTag& InputTag);
 
 	/** Starts an ability on the owning client with the data it gathered, and sends the request to the server. */
-	bool ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability, const FGameplayTag& InputTag, FGameplayEventData& Payload);
+	bool ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability, const FGameplayTag& InputTag, const FGameplayEventData& Payload);
 
 	/**
 	 * Server: an activation request that a client's move carried; called by the movement component right before
