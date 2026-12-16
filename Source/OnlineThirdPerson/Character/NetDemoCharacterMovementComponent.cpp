@@ -18,7 +18,7 @@ namespace
 	TAutoConsoleVariable<float> CVarMaxAbilityCatchUpTime(
 		TEXT("netdemo.MaxAbilityCatchUpTime"),
 		-1.f,
-		TEXT("Seconds of a late dash's way that the server makes up for at once. Negative: the character's own setting."));
+		TEXT("How many seconds of a late dash the server simulates at once. Negative: the character's own setting."));
 }
 
 UNetDemoCharacterMovementComponent::FOnRootMotionStarted UNetDemoCharacterMovementComponent::OnRootMotionStarted;
@@ -224,42 +224,16 @@ void UNetDemoCharacterMovementComponent::ServerMove_HandleMoveData(const FCharac
 void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData)
 {
 	const FNetDemoNetworkMoveData& Move = static_cast<const FNetDemoNetworkMoveData&>(MoveData);
-	const FNetDemoMoveAbilityRequest& Request = Move.AbilityRequest;
-	const FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
 
 	// A move the engine is about to drop as outdated must not start anything either.
 	bool bTimeStampReset = false;
-	const bool bMoveAccepted = IsClientTimeStampValid(Move.TimeStamp, ServerData, bTimeStampReset);
-	if (bMoveAccepted && Request.IsValid())
+	if (IsClientTimeStampValid(Move.TimeStamp, *GetPredictionData_Server_Character(), bTimeStampReset))
 	{
-		// The step of this move covers all the time since the last move the server has. When the ability started inside it,
-		// the part before the start is simulated first, on its own; otherwise lost walking moves would be dashed through.
-		// Putting the start into the Root Motion Source instead would not do: a source replaces the velocity of a whole step.
-		if (Request.StartTimeStamp > ServerData.CurrentClientTimeStamp && Request.StartTimeStamp < Move.TimeStamp)
+		if (Move.AbilityRequest.IsValid())
 		{
-			UE_LOG(LogNetDemo, Log, TEXT("Activation: moves were lost before key=%d, %.1f ms are simulated ahead of it"),
-				Request.PredictionKey.Current, (Request.StartTimeStamp - ServerData.CurrentClientTimeStamp) * 1000.f);
-
-			// An "old" move is simulated without comparing positions: the client's is known only for the end of the whole step.
-			FNetDemoNetworkMoveData MoveBeforeStart = Move;
-			MoveBeforeStart.NetworkMoveType = FCharacterNetworkMoveData::ENetworkMoveType::OldMove;
-			MoveBeforeStart.TimeStamp = Request.StartTimeStamp;
-			Super::ServerMove_PerformMovement(MoveBeforeStart);
+			SimulateTimeBeforeStart(Move);
+			StartRequestedAbility(Move);
 		}
-
-		// Handed over before the move is simulated, so the root motion the ability starts already acts in this move. The
-		// same request comes with many moves; only the first one starts anything.
-		const int32 NumSourcesBefore = CurrentRootMotion.PendingAddRootMotionSources.Num();
-		OnAbilityRequestReceived.ExecuteIfBound(Request);
-		if (CurrentRootMotion.PendingAddRootMotionSources.Num() > NumSourcesBefore)
-		{
-			// Keeps the source alive: catching up may end the dash and remove it.
-			const TSharedPtr<FRootMotionSource> Source = CurrentRootMotion.PendingAddRootMotionSources.Last();
-			CatchUpWithClient(*Source, Request.StartTimeStamp, Move.TimeStamp);
-		}
-	}
-	if (bMoveAccepted)
-	{
 		LastAcceptedMoveTimeStamp = Move.TimeStamp;
 		LastAcceptedMoveSeconds = GetWorld()->GetTimeSeconds();
 	}
@@ -267,71 +241,115 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 	Super::ServerMove_PerformMovement(MoveData);
 }
 
+void UNetDemoCharacterMovementComponent::SimulateTimeBeforeStart(const FNetDemoNetworkMoveData& Move)
+{
+	// The step of this move covers all the time since the last move the server has. Lost walking moves at its beginning must
+	// not be dashed through. Putting the start into the Root Motion Source instead would not do: a source replaces the
+	// velocity of a whole step.
+	const float StartTimeStamp = Move.AbilityRequest.StartTimeStamp;
+	const float ServerTimeStamp = GetPredictionData_Server_Character()->CurrentClientTimeStamp;
+	if (StartTimeStamp <= ServerTimeStamp || StartTimeStamp >= Move.TimeStamp)
+	{
+		return;
+	}
+	UE_LOG(LogNetDemo, Log, TEXT("Activation: moves were lost before key=%d, %.1f ms are simulated ahead of it"),
+		Move.AbilityRequest.PredictionKey.Current, (StartTimeStamp - ServerTimeStamp) * 1000.f);
+
+	// An "old" move is simulated without comparing positions: the client's is known only for the end of the whole step.
+	FNetDemoNetworkMoveData MoveBeforeStart = Move;
+	MoveBeforeStart.NetworkMoveType = FCharacterNetworkMoveData::ENetworkMoveType::OldMove;
+	MoveBeforeStart.TimeStamp = StartTimeStamp;
+	Super::ServerMove_PerformMovement(MoveBeforeStart);
+}
+
+void UNetDemoCharacterMovementComponent::StartRequestedAbility(const FNetDemoNetworkMoveData& Move)
+{
+	// The same request comes with many moves; only the first one starts anything. Root motion that the ability starts waits
+	// in the list of pending sources until the next simulated move, which is this one.
+	const TArray<TSharedPtr<FRootMotionSource>>& PendingSources = CurrentRootMotion.PendingAddRootMotionSources;
+	const int32 NumSourcesBefore = PendingSources.Num();
+	OnAbilityRequestReceived.ExecuteIfBound(Move.AbilityRequest);
+	if (PendingSources.Num() > NumSourcesBefore)
+	{
+		// Keeps the source alive: catching up may end the dash and remove it.
+		const TSharedPtr<FRootMotionSource> Source = PendingSources.Last();
+		CatchUpWithClient(*Source, Move.AbilityRequest.StartTimeStamp, Move.TimeStamp);
+	}
+}
+
 void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& Source, float StartTimeStamp, float MoveTimeStamp)
 {
-	FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
-
-	// Every move since the start carries the request, so the start cannot lie before a move that came without it. Without
-	// this a modified client could name an earlier start and be given way for free. When the client has restarted its movement
-	// clock in between, the difference is negative; that rare case is left to the engine's step.
+	// Every move since the start carries the request, so the start cannot lie before a move that came without it. Otherwise a
+	// modified client could name an earlier start. Not positive if the client has just restarted its clock.
 	const float TimeSinceStart = MoveTimeStamp - FMath::Max(StartTimeStamp, LastAcceptedMoveTimeStamp);
-	if (!(TimeSinceStart > 0.f))
+	if (TimeSinceStart <= 0.f)
 	{
 		return;
 	}
 
-	// What the engine will simulate for this move: at most 0.22 s (1.75 * MaxMoveDeltaTime, CharacterMovementComponent.cpp:12641),
-	// less when the server has already moved the silent client's character by itself (ForcePositionUpdate, :8726), and nothing
-	// after too long a silence (VerifyClientTimeStamp, :9401).
-	const bool bEngineSkipsMove = ServerData.bTriggeringForcedUpdates && ServerData.bForcedUpdateDurationExceeded;
-	const float EngineStep = bEngineSkipsMove ? 0.f : ServerData.GetServerMoveDeltaTime(MoveTimeStamp, CharacterOwner->GetActorTimeDilation());
 	const bool bEndedOnClient = Source.IsTimeOutEnabled() && TimeSinceStart >= Source.GetDuration();
-	if (!bEndedOnClient && EngineStep >= TimeSinceStart - UE_KINDA_SMALL_NUMBER)
+	const bool bEngineStepIsEnough = GetEngineStep(MoveTimeStamp) >= TimeSinceStart - UE_KINDA_SMALL_NUMBER;
+	if (bEngineStepIsEnough && !bEndedOnClient)
 	{
 		return;
 	}
 
-	// The way is covered here. The engine still has to simulate the move itself, or it would not compare positions and answer
-	// the client, so it is left a millisecond: 1.5 cm of a dash, which is within its tolerance.
-	constexpr float StepLeftToEngine = 0.001f;
-	const float ConsoleLimit = CVarMaxAbilityCatchUpTime.GetValueOnGameThread();
-	const float TimeToCatchUp = FMath::Max(0.f, TimeSinceStart - StepLeftToEngine);
-	float WayTime = FMath::Min(TimeToCatchUp, ConsoleLimit >= 0.f ? ConsoleLimit : MaxAbilityCatchUpTime);
-	if (Source.IsTimeOutEnabled())
-	{
-		WayTime = FMath::Min(WayTime, Source.GetDuration());
-	}
+	// The engine must still simulate the move itself, or it would not compare positions and answer the client. One
+	// millisecond is left for it: 1.5 cm of a dash, within its tolerance.
+	constexpr float MinEngineTime = 0.001f;
+	const float MissedTime = FMath::Max(0.f, TimeSinceStart - MinEngineTime);
+	const float CatchUpTime = FMath::Min(MissedTime, GetCatchUpLimit(Source));
+	UE_LOG(LogNetDemo, Log, TEXT("Activation: the request came %.0f ms after the start, catching up %.0f ms%s"),
+		TimeSinceStart * 1000.f, CatchUpTime * 1000.f, bEndedOnClient ? TEXT(", the client's dash is over") : TEXT(""));
 
-	// Only for as long as the server itself heard nothing. Otherwise a modified client could send a single move from the
-	// future and be given the whole dash at once. Packets do not arrive evenly, hence the allowance.
-	constexpr float ArrivalJitter = 0.1f;
-	const float SecondsOfSilence = static_cast<float>(GetWorld()->GetTimeSeconds() - LastAcceptedMoveSeconds);
-	WayTime = FMath::Min(WayTime, SecondsOfSilence + ArrivalJitter);
-	UE_LOG(LogNetDemo, Log, TEXT("Activation: the request came %.0f ms after the start, %.0f ms of the way are made up for%s"),
-		TimeSinceStart * 1000.f, WayTime * 1000.f, bEndedOnClient ? TEXT(", the client's dash is over") : TEXT(""));
-
-	// A source holds still until its start time has come (RootMotionSource.cpp:1524), so the start is put before this step.
-	// Short steps, as the engine makes them itself: the character stops at walls and follows the ground.
-	Source.StartTime = ServerData.CurrentClientTimeStamp - WayTime;
-	for (float TimeLeft = WayTime; TimeLeft > MIN_TICK_TIME; TimeLeft -= MaxSimulationTimeStep)
+	// A source holds still until its start time has come (FRootMotionSourceGroup::PrepareRootMotion), so the start is put
+	// before this step. Short steps, as the engine makes them itself: the character stops at walls and follows the ground.
+	FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
+	Source.StartTime = ServerData.CurrentClientTimeStamp - CatchUpTime;
+	for (float TimeLeft = CatchUpTime; TimeLeft > MIN_TICK_TIME; TimeLeft -= MaxSimulationTimeStep)
 	{
 		PerformMovement(FMath::Min(TimeLeft, MaxSimulationTimeStep));
 	}
 
-	// The clock is the client's, however much of the way was made up for. A dash that is over for the client is over here
-	// too, and the engine gets the time since its end for ordinary movement.
-	float TimeLeftToEngine = StepLeftToEngine;
+	// The dash's clock is the client's, however much was caught up. A dash that is over for the client is over here too, and
+	// the engine gets the time since its end for ordinary movement.
+	float EngineTime = MinEngineTime;
 	if (bEndedOnClient)
 	{
 		Source.SetTime(Source.GetDuration());
-		NetDemoCorrections::RemoveFinishedRootMotion(*this, StepLeftToEngine);
-		TimeLeftToEngine = FMath::Max(TimeSinceStart - Source.GetDuration(), StepLeftToEngine);
+		NetDemoCorrections::RemoveFinishedRootMotion(*this, MinEngineTime);
+		EngineTime = FMath::Max(TimeSinceStart - Source.GetDuration(), MinEngineTime);
 	}
 	else
 	{
-		Source.SetTime(TimeToCatchUp);
+		Source.SetTime(MissedTime);
 	}
-	ServerData.CurrentClientTimeStamp = FMath::Max(ServerData.CurrentClientTimeStamp, MoveTimeStamp - TimeLeftToEngine);
+	ServerData.CurrentClientTimeStamp = FMath::Max(ServerData.CurrentClientTimeStamp, MoveTimeStamp - EngineTime);
+}
+
+float UNetDemoCharacterMovementComponent::GetEngineStep(float MoveTimeStamp) const
+{
+	// Less than 0.22 s if the server has already moved the silent client's character by itself (ForcePositionUpdate), and
+	// nothing after too long a silence (VerifyClientTimeStamp).
+	const FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
+	const bool bEngineSkipsMove = ServerData.bTriggeringForcedUpdates && ServerData.bForcedUpdateDurationExceeded;
+	return bEngineSkipsMove ? 0.f : ServerData.GetServerMoveDeltaTime(MoveTimeStamp, CharacterOwner->GetActorTimeDilation());
+}
+
+float UNetDemoCharacterMovementComponent::GetCatchUpLimit(const FRootMotionSource& Source) const
+{
+	const float ConsoleLimit = CVarMaxAbilityCatchUpTime.GetValueOnGameThread();
+	float Limit = ConsoleLimit >= 0.f ? ConsoleLimit : MaxAbilityCatchUpTime;
+	if (Source.IsTimeOutEnabled())
+	{
+		Limit = FMath::Min(Limit, Source.GetDuration());
+	}
+
+	// No more than the silence the server itself has heard. Otherwise a modified client could send a single move from the
+	// future and be given the whole dash at once. Packets do not arrive evenly, hence the allowance.
+	constexpr float ArrivalJitter = 0.1f;
+	const float SecondsOfSilence = static_cast<float>(GetWorld()->GetTimeSeconds() - LastAcceptedMoveSeconds);
+	return FMath::Min(Limit, SecondsOfSilence + ArrivalJitter);
 }
 
 void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel)

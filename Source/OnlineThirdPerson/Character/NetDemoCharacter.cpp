@@ -64,12 +64,9 @@ void ANetDemoCharacter::BeginPlay()
 		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
 	}
 
-	if (HasAuthority())
+	if (HasAuthority() && AbilitySet)
 	{
-		if (AbilitySet)
-		{
-			AbilitySet->GiveToAbilitySystem(*AbilitySystemComponent);
-		}
+		AbilitySet->GiveToAbilitySystem(*AbilitySystemComponent);
 	}
 }
 

@@ -17,7 +17,7 @@ class UAbilitySystemComponent;
  *                   CallServerMovePacked         every packet also repeats the last moves, in case they were lost;
  *   server          ServerMove_HandleMoveData    simulates the moves it has missed;
  *                   ServerMove_PerformMovement   starts the dash at the client's moment of the start;
- *                   CatchUpWithClient            after a longer silence, makes up for a limited part of the way;
+ *                   CatchUpWithClient            after a longer silence, simulates the missed part of the dash;
  *   owning client   ClientHandleMoveResponse     the server has answered, the request stops travelling.
  * What a move and a packet look like is in NetDemoCharacterMoves.h, the work-arounds for corrections in NetDemoCorrections.h.
  *
@@ -132,7 +132,7 @@ protected:
 	/**
 	 * Server: called for each move read out of a packet, by the engine for its own and by ServerMove_HandleMoveData for the
 	 * repeated ones. Starts the ability the move asks for at the moment the client started it, then lets the engine simulate
-	 * the move. The time step of a move also covers the moves lost before it; a start inside that step cuts it in two.
+	 * the move.
 	 */
 	virtual void ServerMove_PerformMovement(const FCharacterNetworkMoveData& MoveData) override;
 
@@ -165,14 +165,23 @@ private:
 	/** Owning client: whether the packet about to be sent should repeat recent moves. */
 	bool ShouldRepeatMoves();
 
+	/** Server: when the requested ability started inside the step of this move, simulates the part of the step before the start. */
+	void SimulateTimeBeforeStart(const FNetDemoNetworkMoveData& Move);
+
+	/** Server: hands the request to the ability system, before the move is simulated, so that its root motion acts in this move. */
+	void StartRequestedAbility(const FNetDemoNetworkMoveData& Move);
+
 	/**
-	 * Server: brings root motion that an ability has just started up to the client's, when the request came too late for the
-	 * engine's step to cover the time since the client started it. The source's clock is set to the client's, so both end
-	 * together; the way is made up for at most MaxAbilityCatchUpTime. If the client was silent for over 1.25 s and the dash
-	 * still runs, the engine gives the other moves of the same packet no time (VerifyClientTimeStamp,
-	 * CharacterMovementComponent.cpp:9401), and the server stays behind by those few moves until a correction.
+	 * Server: when a dash was requested too late for the engine's own step, simulates the missed part of it, up to a limit, and
+	 * sets its clock to the client's, so that both end together.
 	 */
 	void CatchUpWithClient(FRootMotionSource& Source, float StartTimeStamp, float MoveTimeStamp);
+
+	/** Server: how much time the engine itself will simulate for a move that arrives now. */
+	float GetEngineStep(float MoveTimeStamp) const;
+
+	/** Server: how many seconds of this dash may be simulated at once. */
+	float GetCatchUpLimit(const FRootMotionSource& Source) const;
 
 	/** Server: State.Sprinting follows what the character really does, so stamina effects do not depend on any ability RPC. */
 	void PublishSprintTag();
@@ -184,8 +193,8 @@ private:
 	float SprintSpeedMultiplier = 1.6f;
 
 	/**
-	 * How much of a movement ability's way the server makes up for at once when the request comes late, after a lost
-	 * connection. More is kinder to the player with the bad connection, less to everybody who sees the character jump.
+	 * How many seconds of a movement ability the server simulates at once when the request comes late, after a lost connection.
+	 * More is kinder to the player with the bad connection, less to everybody who sees the character jump.
 	 * The engine's own step already covers 0.22 s. Console variable netdemo.MaxAbilityCatchUpTime overrides it.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities", meta = (ClampMin = "0.22", Units = "s"))
