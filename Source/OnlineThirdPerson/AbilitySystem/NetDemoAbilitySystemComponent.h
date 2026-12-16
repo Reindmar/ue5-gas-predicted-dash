@@ -32,12 +32,7 @@ public:
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
 
-	/**
-	 * Server only: an activation request that a client's move carried; called by the movement component right before
-	 * it simulates that move, once for every move that repeats the request. The request is a client's word and goes
-	 * through every check the activation RPC goes through.
-	 */
-	void ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request);
+	virtual void InitAbilityActorInfo(AActor* InOwnerActor, AActor* InAvatarActor) override;
 
 protected:
 	/** Every RPC of this component leaves through here. Holds back the activation RPC of a request that travels in moves. */
@@ -48,6 +43,13 @@ private:
 
 	/** Starts an ability on the owning client with the data it gathered, and sends the request to the server. */
 	bool ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability, const FGameplayTag& InputTag, FGameplayEventData& Payload);
+
+	/**
+	 * Server: an activation request that a client's move carried; called by the movement component right before
+	 * it simulates that move, once for every move that repeats the request. The request is a client's word and goes
+	 * through every check the activation RPC goes through.
+	 */
+	void ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request);
 
 	/** Owning client: true while an ability is being activated whose request travels in moves. */
 	bool bActivationTravelsInMoves = false;

@@ -23,6 +23,17 @@ UNetDemoAbilitySystemComponent::UNetDemoAbilitySystemComponent()
 	ReplicationMode = EGameplayEffectReplicationMode::Mixed;
 }
 
+void UNetDemoAbilitySystemComponent::InitAbilityActorInfo(AActor* InOwnerActor, AActor* InAvatarActor)
+{
+	Super::InitAbilityActorInfo(InOwnerActor, InAvatarActor);
+
+	// On a client this never fires: only the server receives moves.
+	if (UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get()))
+	{
+		Movement->OnAbilityRequestReceived.BindUObject(this, &UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove);
+	}
+}
+
 void UNetDemoAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();

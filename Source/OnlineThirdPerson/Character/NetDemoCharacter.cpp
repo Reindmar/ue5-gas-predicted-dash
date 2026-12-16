@@ -66,11 +66,6 @@ void ANetDemoCharacter::BeginPlay()
 
 	if (HasAuthority())
 	{
-		// Activation requests that the owning client sends inside its moves go from movement to the ability system.
-		// The character connects the two, so movement keeps knowing nothing about this project's ability system.
-		CastChecked<UNetDemoCharacterMovementComponent>(GetCharacterMovement())->OnAbilityRequestReceived.BindUObject(
-			AbilitySystemComponent.Get(), &UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove);
-
 		if (AbilitySet)
 		{
 			AbilitySet->GiveToAbilitySystem(*AbilitySystemComponent);
