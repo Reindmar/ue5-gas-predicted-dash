@@ -118,8 +118,8 @@ In reading order; each header explains its part before the code in the `.cpp` ne
 ## Architecture
 
 Two modules. `OnlineThirdPerson` is the game; inside it dependencies go one way: tags ← attributes ← movement ← abilities ←
-character. `OnlineThirdPersonDiagnostics` is the measuring stand: stopwatch, correction counter and HUD. It depends on the game
-and listens to its events; the game's code does not know it exists, only the game mode asset names the HUD class.
+character. `OnlineThirdPersonDiagnostics` is the measuring stand: stopwatch, corrections, HUD and the keys below. It depends on the
+game and listens to its events; the game's code does not know it exists, only the game mode asset names the HUD class.
 
 Abilities differ in how their activation travels, and each takes the cheapest way that works for it:
 
@@ -202,7 +202,17 @@ Unreal Engine 5.8, Visual Studio 2022 with the C++ game workload.
 3. Open `OnlineThirdPerson.uproject` and agree to build the module.
 4. Press Play. The project settings start a dedicated server and two clients in one process.
 
-Keys: WASD, Space, Q dash, Shift sprint, left mouse attack, right mouse slowing shot, E stun, R regeneration. In the console:
-`netdemo.Mode 1` switches the dash. `NetEmulation.PktLag 150` and `NetEmulation.PktLoss 10` make the network bad for outgoing
-packets; `NetEmulation.PktIncomingLagMin 150`, `NetEmulation.PktIncomingLagMax 150` and `NetEmulation.PktIncomingLoss 10` for
-incoming ones.
+Keys: WASD, Space, Q dash, Shift sprint, left mouse attack, right mouse slowing shot, E stun, R regeneration.
+
+To see the difference, press 2, dash a few times, press M and dash again:
+
+| Key | What it does |
+|---|---|
+| M | switches between the dash before and after |
+| 1 | good network |
+| 2 | 140-160 ms of lag each way, 10% of packets lost at random |
+| 3 | the same lag, no packets for 50 ms out of every 500 ms |
+| B | drops this client's connection for 0.7 s |
+
+The network keys act on both clients, so the other player sees a late picture as well. The automatic tests make only the first
+client's network bad and keep its lag at 150 ms, so the numbers on screen differ a little from the table above.
