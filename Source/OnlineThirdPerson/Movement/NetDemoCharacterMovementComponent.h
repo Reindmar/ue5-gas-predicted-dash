@@ -8,8 +8,8 @@
 class UAbilitySystemComponent;
 
 /**
- * Ties character moves to the ability system: speed and the permission to move come from attributes and state tags, the wish
- * to sprint and an ability activation request travel inside the moves, and the server reports actual sprinting back as a tag.
+ * Ties character movement to the ability system. Speed and the permission to move come from attributes and state tags. The
+ * wish to sprint and an ability activation request travel inside the moves. The server reports actual sprinting as a tag.
  * Simulates on the owning client (prediction) and on the server (authority); other clients only read speed from it.
  *
  * A dash over a bad network, in the order things happen:

@@ -212,6 +212,8 @@ void UNetDemoCharacterMovementComponent::ClientHandleMoveResponse(const FCharact
 
 void UNetDemoCharacterMovementComponent::ServerMove_HandleMoveData(const FCharacterNetworkMoveDataContainer& MoveDataContainer)
 {
+	// The engine reads every packet into PacketMoves, so the repeated moves are there and not in the argument's own type. Most
+	// of them are already simulated; they are skipped here, because the engine would log each one as expired.
 	for (FNetDemoNetworkMoveData& Move : PacketMoves.RepeatedMoves)
 	{
 		bool bTimeStampReset = false;
@@ -292,6 +294,8 @@ void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& So
 		return;
 	}
 
+	// A short delay fits into the engine's own step. Not if the dash has also ended in that time: what follows its end is
+	// ordinary movement, and a source replaces the velocity of a whole step.
 	const bool bEndedOnClient = Source.IsTimeOutEnabled() && TimeSinceStart >= Source.GetDuration();
 	const bool bEngineStepIsEnough = GetEngineStep(MoveTimeStamp) >= TimeSinceStart - UE_KINDA_SMALL_NUMBER;
 	if (bEngineStepIsEnough && !bEndedOnClient)

@@ -106,6 +106,7 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 		&& !IsOwnerActorAuthoritative()
 		&& NetDemoMode::IsAfter()
 		&& Ability.ShouldSendActivationInMoves();
+	// While this is set, CallRemoteFunction below holds back the activation RPC that the engine is about to send.
 	const TGuardValue<bool> ActivationGuard(bActivationTravelsInMoves, bSendInMoves);
 
 	// Activating "from an event" is the stock way to send data along: the engine then uses
@@ -130,9 +131,21 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 	return bActivated;
 }
 
-UNetDemoCharacterMovementComponent* UNetDemoAbilitySystemComponent::GetMovement() const
+bool UNetDemoAbilitySystemComponent::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms,
+	FFrame* Stack)
 {
-	return Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
+	// GAS sends this RPC straight from the activation and has no switch for it. It would reach the server ahead of the moves in
+	// the same packet and, not knowing when the ability started, start a dash at the last move the server has: too early if
+	// moves were lost since.
+	static const FName ActivationRpc = GET_FUNCTION_NAME_CHECKED(UNetDemoAbilitySystemComponent, ServerTryActivateAbilityWithEventData);
+	if (bActivationTravelsInMoves && Function->GetFName() == ActivationRpc)
+	{
+		// Only this one: an ability that the activation starts in its turn asks the server for itself.
+		bActivationTravelsInMoves = false;
+		return true;
+	}
+
+	return Super::CallRemoteFunction(Function, Parameters, OutParms, Stack);
 }
 
 void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request)
@@ -151,19 +164,7 @@ void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDe
 	InternalServerTryActivateAbility(Request.AbilityHandle, true, Request.PredictionKey, &Payload);
 }
 
-bool UNetDemoAbilitySystemComponent::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms,
-	FFrame* Stack)
+UNetDemoCharacterMovementComponent* UNetDemoAbilitySystemComponent::GetMovement() const
 {
-	// GAS sends this RPC straight from the activation and has no switch for it. It would reach the server ahead of the moves in
-	// the same packet and, not knowing when the ability started, start a dash at the last move the server has: too early if
-	// moves were lost since.
-	static const FName ActivationRpc = GET_FUNCTION_NAME_CHECKED(UNetDemoAbilitySystemComponent, ServerTryActivateAbilityWithEventData);
-	if (bActivationTravelsInMoves && Function->GetFName() == ActivationRpc)
-	{
-		// Only this one: an ability that the activation starts in its turn asks the server for itself.
-		bActivationTravelsInMoves = false;
-		return true;
-	}
-
-	return Super::CallRemoteFunction(Function, Parameters, OutParms, Stack);
+	return Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
 }
