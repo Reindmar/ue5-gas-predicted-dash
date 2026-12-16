@@ -112,7 +112,8 @@ void ANetDemoHUD::DrawCorrections(FNetDemoHudCanvas& HudCanvas) const
 
 	const double Now = FPlatformTime::Seconds();
 	const FSlateFontInfo Font = HudCanvas.MakeFont(LargeFont, true);
-	FVector2D Position(HudCanvas.Scaled(Margin), HudCanvas.GetHeight() * 0.35);
+	// Below the horizon, where no name of a distant player can get in the way.
+	FVector2D Position(HudCanvas.Scaled(Margin), HudCanvas.GetHeight() * 0.52);
 	int32 NumShown = 0;
 
 	const TArray<FNetDemoCorrection>& Corrections = GetWorld()->GetSubsystem<UNetDemoCorrectionHistory>()->GetCorrections();
@@ -206,7 +207,8 @@ void ANetDemoHUD::DrawOtherCharacters(FNetDemoHudCanvas& HudCanvas)
 	{
 		const UAbilitySystemComponent* AbilitySystem = It->GetAbilitySystemComponent();
 		const FVector ScreenPosition = Project(It->GetActorLocation() + FVector(0.f, 0.f, 120.f));
-		if (*It != GetOwningPawn() && AbilitySystem && ScreenPosition.Z > 0.f)
+		const bool bOnScreen = ScreenPosition.Z > 0.f && ScreenPosition.X > 0.f && ScreenPosition.X < HudCanvas.GetWidth();
+		if (*It != GetOwningPawn() && AbilitySystem && bOnScreen)
 		{
 			HudCanvas.DrawRows({ { { NetDemoStatePanel::DescribeOtherCharacter(*AbilitySystem) } } }, HudCanvas.MakeFont(SmallFont),
 				{ FVector2D(ScreenPosition), FVector2D(0.5, 1.0) });

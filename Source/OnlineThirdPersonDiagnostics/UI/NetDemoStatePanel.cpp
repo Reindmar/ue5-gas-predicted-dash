@@ -103,14 +103,17 @@ namespace
 				? DescribeAsset(*Effect->Spec.Def)
 				: DescribeTags(Effect->Spec.DynamicGrantedTags);
 
-			// An effect this client applied itself, ahead of the server, has not come through replication yet.
+			// This client has applied the effect itself, ahead of the server.
 			const bool bPredicted = Effect->ReplicationID == INDEX_NONE;
-			FString State = Effect->GetDuration() > 0.f
-				? FString::Printf(TEXT("%.1f s left"), Effect->GetTimeRemaining(WorldTime))
-				: FString(Effect->bIsInhibited ? TEXT("paused") : TEXT("always on"));
-			if (bPredicted)
+			FString State = Effect->bIsInhibited ? TEXT("paused") : TEXT("always on");
+			if (Effect->GetDuration() > 0.f)
 			{
-				State += TEXT(", not confirmed yet");
+				State = FString::Printf(TEXT("%.1f s left"), Effect->GetTimeRemaining(WorldTime));
+			}
+			else if (bPredicted)
+			{
+				// An instant effect: until the server confirms it, the client keeps it as one that can be taken back.
+				State = TEXT("not confirmed yet");
 			}
 			Rows.Add({ { FString(), Name, State }, Effect->bIsInhibited ? NetDemoHudColors::Dim : NetDemoHudColors::Text });
 		}

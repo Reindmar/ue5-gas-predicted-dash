@@ -91,7 +91,7 @@ void NetDemoDashTimeline::Draw(FNetDemoHudCanvas& HudCanvas, const UWorld& World
 	const double DelaysWidth = HudCanvas.Measure(TEXT("  +1000 ms"), Layout.Font).X;
 	Layout.TrackWidth = HudCanvas.Scaled(230.f);
 	const FVector2D Size(NamesWidth + Layout.TrackWidth + DelaysWidth + Padding * 2.0,
-		Layout.LineHeight * (NumShown * LinesPerDash + 2.0) + Padding * 2.0);
+		Layout.LineHeight * (NumShown * LinesPerDash + 2.5) + Padding * 2.0);
 	const FVector2D TopLeft = Placement.Position - Size * Placement.Pivot;
 	Layout.TrackLeft = TopLeft.X + Padding + NamesWidth;
 	HudCanvas.DrawPlate(TopLeft, Size);
@@ -99,7 +99,7 @@ void NetDemoDashTimeline::Draw(FNetDemoHudCanvas& HudCanvas, const UWorld& World
 	const double Left = TopLeft.X + Padding;
 	double Y = TopLeft.Y + Padding;
 	HudCanvas.DrawText(TEXT("Last dashes: who saw them when, after the key press"), FVector2D(Left, Y), Layout.Font, NetDemoHudColors::Dim);
-	Y += Layout.LineHeight;
+	Y += Layout.LineHeight * 1.5;
 	for (int32 Index = 0; Index < NumShown; ++Index)
 	{
 		const FNetDemoDash& Dash = Dashes.Last(Index);
