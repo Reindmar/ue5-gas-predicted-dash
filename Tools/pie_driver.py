@@ -343,13 +343,12 @@ LANE_START = (-3000.0, 2500.0)
 LANE_YAW = 0.0
 
 
-def lane_setup():
-    """Puts the first client's character at the start of the lane and returns its copies: owner, server, other client."""
-    server = server_world()
-    first, second = client_worlds()
-    yield from place(first, LANE_START[0], LANE_START[1], LANE_YAW)
-    mine = local_character(first)
-    return mine, same_character_in(server, mine), same_character_in(second, mine)
+def lane_setup(player=0):
+    """Puts a client's character at the start of the lane and returns its copies: owner, server, other client."""
+    client, other_client = client_worlds()[player], client_worlds()[1 - player]
+    yield from place(client, LANE_START[0], LANE_START[1], LANE_YAW)
+    mine = local_character(client)
+    return mine, same_character_in(server_world(), mine), same_character_in(other_client, mine)
 
 
 def face_lane(client_world):

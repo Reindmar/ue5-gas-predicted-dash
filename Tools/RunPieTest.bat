@@ -9,6 +9,7 @@ rem   RunPieTest.bat refusal  dashes the server refuses: how far the client got 
 rem   RunPieTest.bat replay   corrections forced on moves without an error: the replay must not move the character
 rem   RunPieTest.bat outage after   the connection is lost at the key press: how the server catches up with the dash
 rem   RunPieTest.bat runoutage after   the connection is lost on the run, and the dash is pressed a moment later
+rem   RunPieTest.bat capture  films three dashes for the picture in README.md; needs ffmpeg, then Tools\make_gif.py
 rem   RunPieTest.bat jumps    the series for jumps, whose command travels inside the movement updates
 rem   RunPieTest.bat jumpbursts   the jump series with loss in bursts
 rem A second word "after" (RunPieTest.bat series after) plays the scenario with netdemo.Mode 1; without it the dash is the stock one.

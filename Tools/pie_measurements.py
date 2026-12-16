@@ -1,10 +1,15 @@
 """The scenarios that measure the dash: series with packet loss, a refusal by the server, replays after corrections, and a
 connection lost at the key press. The tables in README.md come from here.
 """
+import ctypes
+import ctypes.wintypes
+import json
 import os
 import random
 import re
+import shutil
 import statistics
+import subprocess
 import time
 
 import unreal
@@ -467,3 +472,168 @@ def scenario_run_outage(report):
         report.check("%s: it moves it by less than %.0f cm" % (name, RUN_OUTAGE_STEP_CM),
                      all(jump < RUN_OUTAGE_STEP_CM for row in rows for jump in row["moving"]))
         report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < SAME_PLACE_CM for row in rows))
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Capture: films a few dashes from the side for the picture in README.md. Run it in both modes, then Tools/make_gif.py.
+# ----------------------------------------------------------------------------------------------------------------------
+
+CAPTURED_DASHES = 3
+
+# The second client: the first one plays inside the editor's own window, only the second has a window to film.
+FILMED_PLAYER = 1
+
+CAPTURE_SIZE = (1280, 720)
+CAPTURE_FRAME_RATE = 30
+
+# Nothing gets through for this long from the moment of the key press.
+CAPTURE_BURST_MILLISECONDS = 120
+
+# The lag of every scenario with some jitter, as on a real line. No random loss: each dash loses the same packets.
+CAPTURE_LAG = ("NetEmulation.PktLag 150", "NetEmulation.PktLagVariance 10",
+               "NetEmulation.PktIncomingLagMin 140", "NetEmulation.PktIncomingLagMax 160")
+
+# Beside the lane, so that a dash crosses the picture from left to right above the text of the HUD.
+CAPTURE_CAMERA = unreal.Transform(location=unreal.Vector(-2250.0, LANE_START[1] + 1600.0, 490.0),
+                                  rotation=unreal.Rotator(pitch=-18.6, yaw=-90.0, roll=0.0))
+CAPTURE_FIELD_OF_VIEW = 60.0
+
+# Capsules of corrections (p.NetShowCorrections) stay for this long. Those of the teleport to the start must be gone.
+CAPSULE_SECONDS = 2.0
+
+
+def set_the_scene(client_world):
+    """A camera that stands still and marks on the floor every five metres. They exist on the filmed client only."""
+    spawn = unreal.NetDemoFilmingLibrary.spawn_for_filming
+    camera = spawn(client_world, unreal.CameraActor, CAPTURE_CAMERA)
+    camera.camera_component.set_field_of_view(CAPTURE_FIELD_OF_VIEW)
+    for metres in (0, 5, 10, 15):
+        place_on_floor = unreal.Vector(LANE_START[0] + metres * 100.0, LANE_START[1] + 120.0, 5.0)
+        mark = spawn(client_world, unreal.TextRenderActor, unreal.Transform(location=place_on_floor, rotation=unreal.Rotator(yaw=90.0)))
+        mark.text_render.set_text("%d m" % metres)
+        mark.text_render.set_world_size(60.0)
+        mark.text_render.set_text_render_color(unreal.Color(r=10, g=10, b=10, a=255))
+        mark.text_render.set_horizontal_alignment(unreal.HorizTextAligment.EHTA_CENTER)
+    unreal.GameplayStatics.get_player_controller(client_world, 0).set_view_target_with_blend(camera)
+
+
+# Without blur and ghosts a fast character stays sharp in every frame, and without grain a GIF of it is smaller.
+CAPTURE_PICTURE = ("r.MotionBlurQuality 0", "r.AntiAliasingMethod 1", "r.FilmGrain 0", "r.Tonemapper.GrainQuantization 0")
+
+
+def find_filmed_window():
+    """The window in which this editor plays the filmed client."""
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.wintypes.BOOL, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
+    def visit(window, _):
+        process = ctypes.wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(process))
+        title = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(window, title, 256)
+        if process.value == os.getpid() and "Client %d" % (FILMED_PLAYER + 1) in title.value:
+            found.append(window)
+        return True
+
+    user32.EnumWindows(visit, 0)
+    if len(found) != 1:
+        raise RuntimeError("expected one window of the filmed client, found %s" % found)
+    return found[0]
+
+
+def prepare_window(client_world, window):
+    """Gives the game's picture its size and keeps the window in front: the recorder copies the screen with whatever covers it."""
+    user32 = ctypes.windll.user32
+    topmost, show = -1, 0x0040
+    frame = ctypes.wintypes.RECT()
+    user32.GetWindowRect(ctypes.wintypes.HWND(window), ctypes.byref(frame))
+    picture = unreal.WidgetLayoutLibrary.get_viewport_size(client_world)
+    user32.SetWindowPos(ctypes.wintypes.HWND(window), ctypes.wintypes.HWND(topmost), 40, 40,
+                        CAPTURE_SIZE[0] + frame.right - frame.left - int(picture.x),
+                        CAPTURE_SIZE[1] + frame.bottom - frame.top - int(picture.y), show)
+    user32.SetForegroundWindow(ctypes.wintypes.HWND(window))
+
+
+def picture_on_screen(window):
+    """The left and top edge of the game's picture on the screen: the window has an equal border on three sides and a title above."""
+    frame = ctypes.wintypes.RECT()
+    ctypes.windll.user32.GetWindowRect(ctypes.wintypes.HWND(window), ctypes.byref(frame))
+    border = (frame.right - frame.left - CAPTURE_SIZE[0]) // 2
+    return frame.left + border, frame.bottom - border - CAPTURE_SIZE[1]
+
+
+def start_recording(window, name):
+    """Starts ffmpeg and waits until it films. Returns the process and the PC's clock at the first frame."""
+    # The part of the screen and not the window by its title: a window drawn by DirectX is copied as a frozen picture.
+    left, top = picture_on_screen(window)
+    ffmpeg = shutil.which("ffmpeg") or r"C:\ffmpeg\bin\ffmpeg.exe"
+    log_path = os.path.join(SCREENSHOT_FOLDER, name + "_ffmpeg.txt")
+    with open(log_path, "w") as log:
+        recorder = subprocess.Popen(
+            [ffmpeg, "-y", "-hide_banner", "-f", "gdigrab", "-framerate", str(CAPTURE_FRAME_RATE), "-draw_mouse", "0",
+             "-offset_x", str(left), "-offset_y", str(top), "-video_size", "%dx%d" % CAPTURE_SIZE, "-i", "desktop",
+             "-c:v", "libx264rgb", "-preset", "ultrafast", "-qp", "0", os.path.join(SCREENSHOT_FOLDER, name + ".mkv")],
+            stdin=subprocess.PIPE, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
+    started = []
+
+    def has_started():
+        if recorder.poll() is not None:
+            raise RuntimeError("ffmpeg stopped, see " + log_path)
+        with open(log_path, errors="replace") as log:
+            # gdigrab stamps its frames with the PC's clock, and ffmpeg prints the first stamp.
+            match = re.search(r"start: ([0-9.]+)", log.read())
+        started[:] = [float(match.group(1))] if match else []
+        return started
+
+    yield from wait_until(has_started, 10.0, "ffmpeg to start recording")
+    return recorder, started[0]
+
+
+def captured_dash():
+    """One dash with the connection lost in the frame of the key press. Returns the PC's clock at the press."""
+    filmed = client_worlds()[FILMED_PLAYER]
+    mine, on_server, _ = yield from lane_setup(FILMED_PLAYER)
+    yield from wait_until_dash_is_ready(mine, on_server)
+    # The teleport is corrected a round trip later, and the piece cut out of the film begins before the press.
+    yield from wait_seconds(CAPSULE_SECONDS + 1.0)
+    yield from face_lane(filmed)
+    unreal.SystemLibrary.execute_console_command(filmed, "net pktlossburst=%d" % CAPTURE_BURST_MILLISECONDS)
+    press(filmed, "Q")
+    pressed_at = time.time()
+    yield from wait_seconds(0.1)
+    release(filmed, "Q")
+    yield from wait_seconds(2.5)
+    return pressed_at
+
+
+def scenario_capture(report):
+    yield from start_play(report)
+    filmed = client_worlds()[FILMED_PLAYER]
+    for command in CAPTURE_LAG + CAPTURE_PICTURE + ("p.NetShowCorrections 1", "p.NetCorrectionLifetime %.1f" % CAPSULE_SECONDS, "netdemo.HudForVideo 1"):
+        unreal.SystemLibrary.execute_console_command(filmed, command)
+    set_the_scene(filmed)
+    window = find_filmed_window()
+    prepare_window(filmed, window)
+    yield from wait_seconds(4.0)
+    picture = unreal.WidgetLayoutLibrary.get_viewport_size(filmed)
+    report.check("capture: the picture has the right size", (int(picture.x), int(picture.y)) == CAPTURE_SIZE, "%s" % picture)
+
+    name = "capture_" + MODE
+    os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
+    recorder, started = yield from start_recording(window, name)
+    report.info("capture: recording started at %.3f" % started)
+    corrections_before = len(corrections())
+    presses = []
+    for _ in range(CAPTURED_DASHES):
+        presses.append((yield from captured_dash()))
+        report.info("capture: Q pressed at %.3f, %.3f s into the recording" % (presses[-1], presses[-1] - started))
+    recorder.stdin.write(b"q")
+    recorder.stdin.close()
+    yield from wait_until(lambda: recorder.poll() is not None, 20.0, "ffmpeg to finish the file")
+
+    with open(os.path.join(SCREENSHOT_FOLDER, name + ".json"), "w") as file:
+        json.dump(dict(presses=[pressed - started for pressed in presses], burst=CAPTURE_BURST_MILLISECONDS), file)
+    report.check("capture: the recording is complete", recorder.returncode == 0)
+    jumps = [correction["jump"] for correction in corrections()[corrections_before:] if correction["jump"] > MOVED_CM]
+    report.info("capture: corrections that moved the character, the teleports to the start included, cm: %s" % [round(jump) for jump in jumps])
