@@ -13,7 +13,7 @@
 namespace
 {
 	/** Moves are repeated until the server has answered the last one of the dash, but no longer than this after its end. */
-	constexpr double MaxRepeatMovesTailSeconds = 1.0;
+	constexpr double MaxRepeatSecondsAfterDash = 1.0;
 
 	TAutoConsoleVariable<float> CVarMaxAbilityCatchUpTime(
 		TEXT("netdemo.MaxAbilityCatchUpTime"),
@@ -147,7 +147,7 @@ void UNetDemoCharacterMovementComponent::SendAbilityRequestInMoves(const FNetDem
 
 	// The moment the engine also gives to a Root Motion Source that starts now: the end of the last move made.
 	UnansweredAbilityRequest.StartTimeStamp = GetPredictionData_Client_Character()->CurrentTimeStamp;
-	RepeatMovesUntilSeconds = GetWorld()->GetTimeSeconds() + MaxRepeatMovesTailSeconds;
+	RepeatMovesUntilSeconds = GetWorld()->GetTimeSeconds() + MaxRepeatSecondsAfterDash;
 }
 
 void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove,
@@ -156,16 +156,16 @@ void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_C
 	// Without the repeats the server would stand in for a lost move by a longer step of the next one. That works while the
 	// speed does not change, but where the dash ends, one long step and two short ones finish in different places.
 	PacketMoves.RepeatedMoves.Reset();
-	if (ShouldRepeatMoves())
+	if (UpdateMoveRepeating())
 	{
 		PacketMoves.FillRepeatedMoves(GetPredictionData_Client_Character()->SavedMoves, NewMove, PendingMove);
 	}
 
-	// The engine's own repeat of one old move is not needed next to ours, and it would be simulated out of order.
+	// The engine's own repeat of one old move is not needed next to ours: read after them, it would be dropped as outdated.
 	Super::CallServerMovePacked(NewMove, PendingMove, PacketMoves.RepeatedMoves.IsEmpty() ? OldMove : nullptr);
 }
 
-bool UNetDemoCharacterMovementComponent::ShouldRepeatMoves()
+bool UNetDemoCharacterMovementComponent::UpdateMoveRepeating()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Now >= RepeatMovesUntilSeconds)
@@ -174,11 +174,12 @@ bool UNetDemoCharacterMovementComponent::ShouldRepeatMoves()
 	}
 	if (CurrentRootMotion.HasActiveRootMotionSources())
 	{
-		RepeatMovesUntilSeconds = Now + MaxRepeatMovesTailSeconds;
+		RepeatMovesUntilSeconds = Now + MaxRepeatSecondsAfterDash;
 		return true;
 	}
 
-	// An answered move leaves the list, so the last move of the dash is answered when no move with root motion is left.
+	// An answered move leaves the list, so the last move of the dash is answered when no move with root motion is left. The
+	// engine also empties a list that has grown too long; after such a silence catching up does the work, not the repeats.
 	const bool bDashUnanswered = GetPredictionData_Client_Character()->SavedMoves.ContainsByPredicate(
 		[](const FSavedMovePtr& Move) { return Move->SavedRootMotion.HasActiveRootMotionSources(); });
 	if (!bDashUnanswered)

@@ -162,8 +162,8 @@ private:
 	/** True while the ability system has one of MovementBlockedTags. */
 	bool IsMovementBlocked() const;
 
-	/** Owning client: whether the packet about to be sent should repeat recent moves. */
-	bool ShouldRepeatMoves();
+	/** Owning client: extends or ends the repeating of moves. Returns whether the packet about to be sent repeats them. */
+	bool UpdateMoveRepeating();
 
 	/** Server: when the requested ability started inside the step of this move, simulates the part of the step before the start. */
 	void SimulateTimeBeforeStart(const FNetDemoNetworkMoveData& Move);
