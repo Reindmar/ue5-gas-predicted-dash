@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Measurement/NetDemoCorrectionHistory.h"
+#include "Measurement/NetDemoDashHistory.h"
 #include "NetDemoMode.h"
 #include "UI/NetDemoHudCanvas.h"
 #include "UI/NetDemoStatePanel.h"
@@ -18,12 +19,16 @@ namespace
 {
 	/** Font sizes in points on a 1080-line screen. */
 	constexpr float HugeFont = 34.f;
+	constexpr float TallyFont = 24.f;
 	constexpr float LargeFont = 20.f;
 	constexpr float MediumFont = 14.f;
 	constexpr float SmallFont = 11.f;
 
 	/** The distance of everything from the edges of the screen. */
 	constexpr float Margin = 20.f;
+
+	/** The room under the tally for the line about the keys. */
+	constexpr float HintHeight = 36.f;
 }
 
 ANetDemoHUD::ANetDemoHUD()
@@ -48,6 +53,7 @@ void ANetDemoHUD::DrawHUD()
 
 	DrawHeader(HudCanvas);
 	DrawCorrections(HudCanvas);
+	DrawTally(HudCanvas);
 	DrawOwnCharacter(HudCanvas);
 }
 
@@ -118,6 +124,25 @@ void ANetDemoHUD::DrawCorrections(FNetDemoHudCanvas& HudCanvas) const
 		Position.Y += HudCanvas.Scaled(4.f);
 		++NumShown;
 	}
+}
+
+void ANetDemoHUD::DrawTally(FNetDemoHudCanvas& HudCanvas) const
+{
+	const UNetDemoDashHistory& Dashes = *GetWorld()->GetSubsystem<UNetDemoDashHistory>();
+	const auto Describe = [&Dashes](bool bAfter) -> FNetDemoHudSpan
+	{
+		const FNetDemoDashTally Tally = Dashes.CountDashes(bAfter);
+		const TCHAR* Mode = bAfter ? TEXT("AFTER") : TEXT("BEFORE");
+		return Tally.NumDashes > 0
+			? FNetDemoHudSpan{ FString::Printf(TEXT("%s %d of %d"), Mode, Tally.NumPulledBack, Tally.NumDashes),
+				Tally.NumPulledBack > 0 ? NetDemoHudColors::Bad : NetDemoHudColors::Good }
+			: FNetDemoHudSpan{ FString::Printf(TEXT("%s no dashes yet"), Mode), NetDemoHudColors::Dim };
+	};
+
+	const FNetDemoHudSpan Title{ TEXT("Dashes pulled back:  ") };
+	const FNetDemoHudSpan Separator{ TEXT("  \u00B7  "), NetDemoHudColors::Dim };
+	HudCanvas.DrawCaption({ { { Title, Describe(false), Separator, Describe(true) }, HudCanvas.MakeFont(TallyFont, true) } },
+		{ FVector2D(HudCanvas.GetWidth() * 0.5, HudCanvas.GetHeight() - HudCanvas.Scaled(Margin + HintHeight)), FVector2D(0.5, 1.0) });
 }
 
 void ANetDemoHUD::DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const
