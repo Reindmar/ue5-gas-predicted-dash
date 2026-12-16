@@ -1,20 +1,8 @@
 """Plays the game without a person: starts Play In Editor with a dedicated server and two clients, presses keys in the
-client windows and checks what happened on the server and on both clients.
+client windows and checks or measures what happened on the server and on both clients.
 
-Run Tools/RunPieTest.bat with the editor closed. It starts the editor with this script, waits for it to close itself,
-prints the result lines and returns a non-zero exit code unless the run passed. "RunPieTest.bat badnet" plays the
-bad-network scenario instead: the first client gets lag and packet loss, and the checks are about ending up in agreement.
-"RunPieTest.bat series" measures a series of dashes, first on a clean network and then on the bad one, and prints a table.
-"RunPieTest.bat bursts" measures the same series with lag and with packet loss that comes in short bursts.
-"RunPieTest.bat runbursts" is the burst series with dashes made while running.
-"RunPieTest.bat refusal" makes the server refuse dashes and measures how far the client got and how soon it was back.
-"RunPieTest.bat replay" makes the server correct moves that need no correction and checks that the client's replay stays put.
-"RunPieTest.bat outage after" cuts the connection at the key press and checks how the server catches up.
-"RunPieTest.bat jumps" and "RunPieTest.bat jumpbursts" measure jumps the way "series" and "bursts" measure dashes.
-A second word "after", as in "RunPieTest.bat series after", plays the scenario with netdemo.Mode 1: the dash's activation
-request also travels inside the character moves. Without it the dash is the stock one (netdemo.Mode 0).
-
-Every check writes one log line that starts with "NetDemoTest:"; the last one is the overall result.
+Start it through Tools/RunPieTest.bat, which also lists the scenarios. Every check writes one log line that starts with
+"NetDemoTest:"; the last one is the overall result.
 
 A scenario is a Python generator: each "yield" hands control back to the editor until its next frame, so a scenario
 reads top to bottom although it lasts many frames.
@@ -975,75 +963,96 @@ BAD_SERIES_DASHES = 50
 RUN_ON_SECONDS = DASH_SECONDS + 0.5
 
 
-def movement_series(report, name, count, key, movement, running=False):
-    """Presses the key count times on the first client ("Q" for a dash, "SpaceBar" for a jump), standing still or while
-    running, and returns one row of measurements per press."""
+# What a series can measure: the key to press and the name the stopwatch gives to the movement it causes.
+DASH = ("Q", "RootMotion")
+JUMP = ("SpaceBar", "LeftGround")
+
+
+def press_and_watch(key, running):
+    """Presses the key on the first client and lets everything it causes happen. Returns the greatest height on the server."""
     first = client_worlds()[0]
-    rows = []
+    on_server = same_character_in(server_world(), local_character(first))
+    if running:
+        press(first, "W")
+        yield from wait_seconds(0.3)
+    else:
+        yield from face_lane(first)
+    press(first, key)
+    pressed_at = time.monotonic()
+    highest = on_server.get_actor_location().z
+    # The server closes a stopwatch record 2 s after its first mark, and marks can be late by a resend.
+    while time.monotonic() - pressed_at < 3.2:
+        if time.monotonic() - pressed_at > 0.1:
+            release(first, key)
+        if running and time.monotonic() - pressed_at > RUN_ON_SECONDS:
+            release(first, "W")
+        highest = max(highest, on_server.get_actor_location().z)
+        yield
+    return highest
+
+
+def measure_press(index, what, running, pause):
+    """One press and everything the game logged about it, as a row of the table."""
+    key, movement = what
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until_dash_is_ready(mine, on_server)
+    start = on_server.get_actor_location()
+    corrections_before = len(corrections())
+    records_before = len(stopwatch_records(movement))
+    step_cuts_before = len(measurement_lines("Activation"))
+    yield from let_frames_settle()
+    yield from wait_seconds(pause)
+    highest = yield from press_and_watch(key, running)
+
+    end = on_server.get_actor_location()
+    records = stopwatch_records(movement)[records_before:]
+    marks = {machine: stopwatch_mark(records[-1], machine) if records else None for machine in ("owner", "server", "observer")}
+
+    # In a standing series nothing else moves the character, so a correction outside the window is the dash's late
+    # echo. In a running series it can also come from plain running. Either way it is counted apart, not hidden.
+    window = dash_window(records[-1]) if records and what == DASH else (0.0, 0.0)
+    seen = corrections()[corrections_before:]
+    in_window = [correction for correction in seen if window[0] <= correction["moved"] <= window[1]]
+    return dict(
+        press=index + 1,
+        started=bool(records),
+        timed=what != DASH or window[0] > 0.0,
+        # The server logs a line when moves around the start were lost and it had to cut its step there or catch up.
+        step_cut=len(measurement_lines("Activation")) > step_cuts_before,
+        owner=marks["owner"],
+        server=marks["server"],
+        observer=marks["observer"],
+        end=end,
+        # Off the lane the character meets walls and the edge of the map, and the row measures them instead of the network.
+        on_lane=abs(end.z - start.z) < SAME_PLACE_CM and abs(end.y - LANE_START[1]) < 60.0,
+        end_error=distance_2d(mine.get_actor_location(), end),
+        server_distance=distance_2d(start, end),
+        server_rise=highest - start.z,
+        corrections=len(seen),
+        in_window=len(in_window),
+        moved_in_window=len([correction for correction in in_window if correction["jump"] > MOVED_CM]),
+        largest_jump=max((correction["jump"] for correction in seen), default=0.0),
+        largest_error=max((correction["error"] for correction in seen), default=0.0),
+        # How much longer a jump was than the disagreement it made up for: what the replay added by itself.
+        replay_excess=max((correction["jump"] - correction["error"] for correction in seen), default=0.0))
+
+
+def movement_series(report, name, count, what, running=False):
+    """Makes the first client dash or jump count times, standing still or while running. Returns one row per press."""
     # One round of this loop lasts almost a whole number of burst periods. Without a random pause the key presses would
     # keep the same distance from the bursts and miss the worst one, a burst right at the start of the dash.
     pauses = random.Random(1)
+    rows = []
     for index in range(count):
-        mine, on_server, on_second = yield from lane_setup()
-        yield from wait_until_dash_is_ready(mine, on_server)
-        start = on_server.get_actor_location()
-        corrections_before = len(corrections())
-        records_before = len(stopwatch_records(movement))
-        step_cuts_before = len(measurement_lines("Activation"))
-        yield from let_frames_settle()
-        yield from wait_seconds(pauses.uniform(0.0, BURST_PERIOD_SECONDS))
-        if running:
-            press(first, "W")
-            yield from wait_seconds(0.3)
-        else:
-            yield from face_lane(first)
-        press(first, key)
-        pressed_at = time.monotonic()
-        highest = start.z
-        # The server closes a stopwatch record 2 s after its first mark, and marks can be late by a resend.
-        while time.monotonic() - pressed_at < 3.2:
-            if time.monotonic() - pressed_at > 0.1:
-                release(first, key)
-            if running and time.monotonic() - pressed_at > RUN_ON_SECONDS:
-                release(first, "W")
-            highest = max(highest, on_server.get_actor_location().z)
-            yield
+        rows.append((yield from measure_press(index, what, running, pauses.uniform(0.0, BURST_PERIOD_SECONDS))))
 
-        records = stopwatch_records(movement)[records_before:]
-        # In a standing series nothing else moves the character, so a correction outside the window is the dash's late
-        # echo. In a running series it can also come from plain running. Either way it is counted apart, not hidden.
-        window = dash_window(records[-1]) if records and movement == "RootMotion" else (0.0, 0.0)
-        seen = corrections()[corrections_before:]
-        in_window = [correction for correction in seen if window[0] <= correction["moved"] <= window[1]]
-        rows.append(dict(
-            press=index + 1,
-            server_distance=distance_2d(start, on_server.get_actor_location()),
-            server_rise=highest - start.z,
-            # Off the lane the character meets walls and the edge of the map, and the row measures them instead of the network.
-            end=on_server.get_actor_location(),
-            on_lane=abs(on_server.get_actor_location().z - start.z) < SAME_PLACE_CM and abs(on_server.get_actor_location().y - LANE_START[1]) < 60.0,
-            end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
-            corrections=len(seen),
-            in_window=len(in_window),
-            moved_in_window=len([correction for correction in in_window if correction["jump"] > MOVED_CM]),
-            largest_jump=max((correction["jump"] for correction in seen), default=0.0),
-            largest_error=max((correction["error"] for correction in seen), default=0.0),
-            # How much longer a jump was than the disagreement it made up for: what the replay added by itself.
-            replay_excess=max((correction["jump"] - correction["error"] for correction in seen), default=0.0),
-            started=bool(records),
-            timed=movement != "RootMotion" or window[0] > 0.0,
-            # The server logs a line when moves around the start were lost and it had to cut its step there or catch up.
-            step_cut=len(measurement_lines("Activation")) > step_cuts_before,
-            owner=stopwatch_mark(records[-1], "owner") if records else None,
-            server=stopwatch_mark(records[-1], "server") if records else None,
-            observer=stopwatch_mark(records[-1], "observer") if records else None))
     report.check("%s series: after every press owner and server agree again" % name,
-                 all(row["end_error"] < SAME_PLACE_CM for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
+                 all(row["end_error"] < SAME_PLACE_CM for row in rows),
+                 "largest difference %.1f cm" % max(row["end_error"] for row in rows))
     # Without the key press in the record the window is unknown and the row would count no corrections in it.
     report.check("%s series: the stopwatch timed every press" % name, all(row["timed"] for row in rows))
-    report.check("%s series: the character never left the lane" % name, all(row["on_lane"] for row in rows),
-                 "off it ended presses: %s" % ["%d at (%.0f, %.0f, %.0f)" % (row["press"], row["end"].x, row["end"].y, row["end"].z)
-                                              for row in rows if not row["on_lane"]])
+    strays = ["%d at (%.0f, %.0f, %.0f)" % (row["press"], row["end"].x, row["end"].y, row["end"].z) for row in rows if not row["on_lane"]]
+    report.check("%s series: the character never left the lane" % name, not strays, "off it ended presses: %s" % strays)
     return rows
 
 
@@ -1051,6 +1060,12 @@ def describe(values, unit):
     if not values:
         return "no data"
     return "median %.0f, least %.0f, most %.0f %s" % (statistics.median(values), min(values), max(values), unit)
+
+
+def csv_cell(value):
+    if value is None:
+        return ""
+    return str(round(value, 1)) if isinstance(value, float) else str(value)
 
 
 def report_series(report, name, rows):
@@ -1084,33 +1099,32 @@ def report_series(report, name, rows):
     with open(path, "w", encoding="utf-8") as table:
         table.write(",".join(columns) + "\n")
         for row in rows:
-            table.write(",".join("" if row[column] is None else str(round(row[column], 1) if isinstance(row[column], float) else row[column])
-                                 for column in columns) + "\n")
+            table.write(",".join(csv_cell(row[column]) for column in columns) + "\n")
     report.info("%s series: every press is in %s" % (name, path.replace("\\", "/")))
 
 
-def series_with_loss(report, key, movement, label):
+def series_with_loss(report, what, label):
     """The series on a clean network and then with lag and evenly spread loss."""
     yield from start_play(report)
     first = client_worlds()[0]
 
-    rows = yield from movement_series(report, "clean %s" % label, CLEAN_SERIES_DASHES, key, movement)
+    rows = yield from movement_series(report, "clean %s" % label, CLEAN_SERIES_DASHES, what)
     report_series(report, "clean_%s" % label, rows)
 
     yield from make_network_bad(report, first, BAD_LOSS_PERCENT)
-    rows = yield from movement_series(report, "bad %s" % label, BAD_SERIES_DASHES, key, movement)
+    rows = yield from movement_series(report, "bad %s" % label, BAD_SERIES_DASHES, what)
     report_series(report, "bad_%s" % label, rows)
 
 
 def scenario_series(report):
-    yield from series_with_loss(report, "Q", "RootMotion", "dash")
+    yield from series_with_loss(report, DASH, "dash")
 
 
 def scenario_jumps(report):
-    yield from series_with_loss(report, "SpaceBar", "LeftGround", "jump")
+    yield from series_with_loss(report, JUMP, "jump")
 
 
-def series_with_bursts(report, key, movement, label, running=False):
+def series_with_bursts(report, what, label, running=False):
     """The series with lag and with packet loss in bursts instead of loss spread evenly."""
     yield from start_play(report)
     first = client_worlds()[0]
@@ -1118,20 +1132,20 @@ def series_with_bursts(report, key, movement, label, running=False):
     bursts = log_lines_after("simulating packet loss burst")
     report.check("the burst command reaches the client's net driver", len(bursts) >= 4, "bursts so far: %d" % len(bursts))
 
-    rows = yield from movement_series(report, "bursts %s" % label, BAD_SERIES_DASHES, key, movement, running)
+    rows = yield from movement_series(report, "bursts %s" % label, BAD_SERIES_DASHES, what, running)
     report_series(report, "bursts_%s" % label, rows)
 
 
 def scenario_bursts(report):
-    yield from series_with_bursts(report, "Q", "RootMotion", "dash")
+    yield from series_with_bursts(report, DASH, "dash")
 
 
 def scenario_run_bursts(report):
-    yield from series_with_bursts(report, "Q", "RootMotion", "running_dash", running=True)
+    yield from series_with_bursts(report, DASH, "running_dash", running=True)
 
 
 def scenario_jump_bursts(report):
-    yield from series_with_bursts(report, "SpaceBar", "LeftGround", "jump")
+    yield from series_with_bursts(report, JUMP, "jump")
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1222,7 +1236,7 @@ def scenario_replay(report):
     # Lag only: it keeps many unanswered moves to replay, and without loss there are no real errors.
     yield from make_network_bad(report, first)
     unreal.SystemLibrary.execute_console_command(server_world(), "p.NetForceClientAdjustmentPercent 1")
-    rows = yield from movement_series(report, "replay dash", REPLAYED_DASHES, "Q", "RootMotion", running=True)
+    rows = yield from movement_series(report, "replay dash", REPLAYED_DASHES, DASH, running=True)
     unreal.SystemLibrary.execute_console_command(server_world(), "p.NetForceClientAdjustmentPercent 0")
     report_series(report, "replay_dash", rows)
     report.check("replay: corrections did arrive during every dash", all(row["in_window"] > 5 for row in rows))
