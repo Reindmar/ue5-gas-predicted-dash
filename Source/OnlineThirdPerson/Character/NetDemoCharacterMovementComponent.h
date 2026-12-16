@@ -98,6 +98,13 @@ public:
 	virtual float GetMaxSpeed() const override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 
+	/**
+	 * Called by the engine when the pawn changes hands: it forgets its moves and the client's clock starts anew. What this
+	 * class remembers about moves goes with them.
+	 */
+	virtual void ResetPredictionData_Client() override;
+	virtual void ResetPredictionData_Server() override;
+
 protected:
 	// The engine keeps older versions of these two functions under the same names.
 	using Super::OnClientCorrectionReceived;

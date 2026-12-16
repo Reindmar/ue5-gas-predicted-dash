@@ -40,6 +40,22 @@ FNetworkPredictionData_Client* UNetDemoCharacterMovementComponent::GetPrediction
 	return ClientPredictionData;
 }
 
+void UNetDemoCharacterMovementComponent::ResetPredictionData_Client()
+{
+	Super::ResetPredictionData_Client();
+
+	UnansweredAbilityRequest = FNetDemoMoveAbilityRequest();
+	RepeatMovesUntilSeconds = 0.0;
+}
+
+void UNetDemoCharacterMovementComponent::ResetPredictionData_Server()
+{
+	Super::ResetPredictionData_Server();
+
+	LastAcceptedMoveTimeStamp = 0.f;
+	LastAcceptedMoveSeconds = GetWorld()->GetTimeSeconds();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Speed, sprint and the permission to move
 // ---------------------------------------------------------------------------------------------------------------------
