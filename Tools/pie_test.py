@@ -195,6 +195,9 @@ DASH_SECONDS = dash_setting("duration")
 # After its full distance the character still slides to a stop, and a dash ends with a whole frame.
 DASH_LONGEST_DISTANCE = DASH_DISTANCE + 120.0
 
+# A correction that moves the character less than this is an echo: the server answers again while its first correction travels.
+MOVED_CM = 0.5
+
 # A correction belongs to a dash when the corrected move was made between the key press and this long after the dash's end.
 # The moment of the move counts and not the arrival of the correction, which is later by the ping.
 DASH_WINDOW_TAIL_SECONDS = 0.3
@@ -546,6 +549,7 @@ def check_exhaustion(report):
     release(first, "LeftShift")
     yield from wait_seconds(0.2)
     press(first, "LeftShift")
+    yield from wait_seconds(0.2)
     report.check("exhaustion: pressing sprint again does not get around it", has_tag(on_server, "State.Exhausted")
                  and not has_tag(on_server, "State.Sprinting"))
 
@@ -1008,6 +1012,7 @@ def movement_series(report, name, count, key, movement, running=False):
             end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
             corrections=len(seen),
             in_window=len(in_window),
+            moved_in_window=len([correction for correction in in_window if correction["jump"] > MOVED_CM]),
             largest_jump=max((correction["jump"] for correction in seen), default=0.0),
             largest_error=max((correction["error"] for correction in seen), default=0.0),
             # How much longer a jump was than the disagreement it made up for: what the replay added by itself.
@@ -1052,14 +1057,17 @@ def report_series(report, name, rows):
                 % (name, describe([row["corrections"] for row in rows], ""), len([row for row in rows if row["largest_jump"] > 50.0]),
                    max(row["largest_jump"] for row in rows)))
 
-    report.info("%s series: corrections inside the dash window: %d, in %d presses; outside it: %d; the largest jump beyond the server's disagreement: %.0f cm"
+    report.info("%s series: corrections inside the dash window: %d, in %d presses; of them %d moved the character, in %d presses"
                 % (name, sum(row["in_window"] for row in rows), len([row for row in rows if row["in_window"]]),
+                   sum(row["moved_in_window"] for row in rows), len([row for row in rows if row["moved_in_window"]])))
+    report.info("%s series: corrections outside the dash window: %d; the largest jump beyond the server's disagreement: %.0f cm"
+                % (name,
                    sum(row["corrections"] - row["in_window"] for row in rows), max(row["replay_excess"] for row in rows)))
 
     os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
     path = os.path.join(SCREENSHOT_FOLDER, "series_%s_%s.csv" % (name, MODE))
     columns = ["press", "started", "step_cut", "owner", "server", "observer", "server_distance", "server_rise", "corrections", "in_window",
-               "largest_jump", "largest_error", "replay_excess", "end_error"]
+               "moved_in_window", "largest_jump", "largest_error", "replay_excess", "end_error"]
     with open(path, "w", encoding="utf-8") as table:
         table.write(",".join(columns) + "\n")
         for row in rows:
@@ -1231,6 +1239,10 @@ def scenario_replay(report):
 # ----------------------------------------------------------------------------------------------------------------------
 
 DASHES_PER_OUTAGE = 4
+
+# The first packet after an outage repeats the last eight moves, about this much time at 100 frames per second.
+REPEATED_SECONDS = 0.08
+
 # (how long nothing gets through, how much of the way the server may make up for), seconds. 1.0 is the character's default
 # and covers a whole dash; 0.5 shows what a tighter limit costs the player.
 OUTAGES = [(0.3, 1.0), (0.7, 1.0), (1.3, 1.0), (0.7, 0.5), (1.3, 0.5)]
@@ -1263,13 +1275,32 @@ def outage_dash(outage):
         last = now
         if len(trace) <= (time.monotonic() - pressed_at) / 0.1:
             trace.append("%.0f/%.0f" % (now - start, on_server.get_actor_location().x - start))
-    seen = [correction for correction in corrections()[corrections_before:] if correction["jump"] > 0.5]
+    seen = [correction for correction in corrections()[corrections_before:] if correction["jump"] > MOVED_CM]
     return dict(way=on_server.get_actor_location().x - start, end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
                 moving=len(seen), largest=max((correction["jump"] for correction in seen), default=0.0), steps=steps, trace=trace,
                 lines=measurement_lines("Activation")[lines_before:])
 
 
+def two_dashes_in_one_outage(report):
+    """The second press replaces a request the server has not heard of; the client must not go on paying for the first."""
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
+                          25.0, "stamina to refill and the cooldown to end")
+    unreal.SystemLibrary.execute_console_command(first, "net pktlossburst=2800")
+    yield from hold(first, "Q", 0.1)
+    yield from wait_until(lambda: not has_tag(mine, "Cooldown.Dash"), 5.0, "the client's cooldown to end")
+    yield from hold(first, "Q", 0.1)
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
+                          25.0, "stamina to refill and the cooldown to end")
+    yield from wait_seconds(2.0)
+    stamina = [attribute_value(character, "Stamina") for character in (mine, on_server)]
+    report.check("outage with two dashes: the client pays for neither twice", stamina == [100.0, 100.0], "client, server: %s" % stamina)
+
+
 def scenario_outage(report):
+    if MODE != "after":
+        raise ValueError("only the dash of the after mode catches up: RunPieTest.bat outage after")
     yield from start_play(report)
     set_bad_network(client_worlds()[0], BAD_LAG_MILLISECONDS, 0)
     yield from wait_seconds(4.0)
@@ -1279,8 +1310,9 @@ def scenario_outage(report):
         rows = []
         for _ in range(DASHES_PER_OUTAGE):
             rows.append((yield from outage_dash(outage)))
-        # The way the client loses is what lies between the limit and the moment the connection came back.
-        expected = DASH_DISTANCE * (1.0 - max(0.0, min(outage, DASH_SECONDS) - limit) / DASH_SECONDS)
+        # The way that is lost lies between the limit and the moment from which the server has the client's moves again.
+        server_hears_again = min(outage - REPEATED_SECONDS, DASH_SECONDS)
+        expected = DASH_DISTANCE * (1.0 - max(0.0, server_hears_again - limit) / DASH_SECONDS)
         for row in rows:
             report.info("%s: way on the server %.0f cm, corrections that moved the character %d, largest %.0f cm, steps %s; %s"
                         % (name, row["way"], row["moving"], row["largest"], row["steps"], " | ".join(row["lines"])))
@@ -1288,9 +1320,10 @@ def scenario_outage(report):
         report.check("%s: at most one correction moves the character" % name, all(row["moving"] <= 1 for row in rows))
         report.check("%s: the player sees at most one step" % name, all(len(row["steps"]) <= 1 for row in rows))
         report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < 5.0 for row in rows))
-        report.check("%s: the way that counts is right" % name, all(abs(row["way"] - expected) < 170.0 for row in rows),
+        report.check("%s: the way that counts is right" % name, all(abs(row["way"] - expected) < 60.0 for row in rows),
                      "expected about %.0f cm" % expected)
     unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime -1")
+    yield from two_dashes_in_one_outage(report)
 
 
 SCENARIOS = {
