@@ -9,5 +9,5 @@
  */
 namespace NetDemoMode
 {
-	ONLINETHIRDPERSON_API bool SendsActivationInMoves();
+	ONLINETHIRDPERSON_API bool IsAfter();
 }

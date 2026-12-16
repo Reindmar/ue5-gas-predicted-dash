@@ -84,16 +84,11 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 
 	// The payload is built only when activation can succeed: building it may cost a trace.
 	FGameplayEventData Payload;
-	bool bActivated = false;
-	if (bStartsOnThisClient && Ability->CanActivateAbility(Spec.Handle, AbilityActorInfo.Get()) && Ability->MakeActivationPayload(*AbilityActorInfo, Payload))
-	{
-		bActivated = ActivateWithPayload(Spec, *Ability, InputTag, Payload);
-	}
-	else
-	{
-		bActivated = TryActivateAbility(Spec.Handle);
-	}
+	const bool bHasPayload = bStartsOnThisClient
+		&& Ability->CanActivateAbility(Spec.Handle, AbilityActorInfo.Get())
+		&& Ability->MakeActivationPayload(*AbilityActorInfo, Payload);
 
+	const bool bActivated = bHasPayload ? ActivateWithPayload(Spec, *Ability, InputTag, Payload) : TryActivateAbility(Spec.Handle);
 	if (bActivated)
 	{
 		OnAbilityActivatedByInput.Broadcast(*this, InputTag);
@@ -105,7 +100,10 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 {
 	// The host of a listen server has nobody to send moves to.
 	UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
-	const bool bSendInMoves = Movement && !IsOwnerActorAuthoritative() && NetDemoMode::SendsActivationInMoves() && Ability.ShouldSendActivationInMoves();
+	const bool bSendInMoves = Movement
+		&& !IsOwnerActorAuthoritative()
+		&& NetDemoMode::IsAfter()
+		&& Ability.ShouldSendActivationInMoves();
 	const TGuardValue<bool> ActivationGuard(bActivationTravelsInMoves, bSendInMoves);
 
 	// Activating "from an event" is the stock way to send data along: the engine then uses

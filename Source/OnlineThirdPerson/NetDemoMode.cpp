@@ -11,7 +11,7 @@ namespace
 		TEXT("1: after, the activation request travels inside the character moves, with the time the dash started."));
 }
 
-bool NetDemoMode::SendsActivationInMoves()
+bool NetDemoMode::IsAfter()
 {
 	return CVarMode.GetValueOnGameThread() != 0;
 }

@@ -115,7 +115,7 @@ void ANetDemoHUD::DrawNetwork(FNetDemoHudColumn& Column) const
 	const UNetConnection* Connection = PlayerController ? PlayerController->GetNetConnection() : nullptr;
 	const UNetDemoCorrectionCounter* Corrections = GetWorld()->GetSubsystem<UNetDemoCorrectionCounter>();
 
-	Column.Line(NetDemoMode::SendsActivationInMoves()
+	Column.Line(NetDemoMode::IsAfter()
 		? TEXT("MODE  after: the dash request travels inside the moves (netdemo.Mode 1)")
 		: TEXT("MODE  before: the dash request is a reliable RPC only (netdemo.Mode 0)"), TitleColor);
 	Column.Line(TEXT("NETWORK"), TitleColor);
