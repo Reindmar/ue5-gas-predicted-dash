@@ -145,3 +145,11 @@ void FNetDemoNetworkMoveDataContainer::FillRepeatedMoves(const TArray<FSavedMove
 		Repeated.Location = FVector::ZeroVector;
 	}
 }
+
+FNetDemoNetworkPredictionData_Client::FNetDemoNetworkPredictionData_Client(const UCharacterMovementComponent& ClientMovement)
+	: FNetworkPredictionData_Client_Character(ClientMovement)
+{
+	// Twice the engine's number. When the list is full the engine forgets every unanswered move at once, and 96 moves last only
+	// about a second at 100 frames per second: less than an outage that the server still catches up with.
+	MaxSavedMoveCount = 192;
+}

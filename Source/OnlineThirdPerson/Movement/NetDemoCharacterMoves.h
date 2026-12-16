@@ -91,11 +91,11 @@ private:
 	FNetDemoNetworkMoveData MoveData[3];
 };
 
-/** Owning client: makes the engine allocate FNetDemoSavedMove instead of its own saved move. */
+/** Owning client: makes the engine allocate FNetDemoSavedMove instead of its own saved move, and keep more of them. */
 class FNetDemoNetworkPredictionData_Client final : public FNetworkPredictionData_Client_Character
 {
 public:
-	using FNetworkPredictionData_Client_Character::FNetworkPredictionData_Client_Character;
+	explicit FNetDemoNetworkPredictionData_Client(const UCharacterMovementComponent& ClientMovement);
 
 	virtual FSavedMovePtr AllocateNewMove() override { return FSavedMovePtr(new FNetDemoSavedMove()); }
 };
