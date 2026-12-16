@@ -354,10 +354,15 @@ def outage_dash(outage):
                 lines=measurement_lines("Activation")[lines_before:])
 
 
-def way_that_counts(activation_lines, limit):
+def seconds_late(activation_lines):
+    """How late the dash's request was by the server's own account, or None when the engine's step covered the delay."""
+    match = re.search(r"came ([0-9]+) ms after the start", " ".join(activation_lines))
+    return float(match.group(1)) / 1000.0 if match else None
+
+
+def way_that_counts(late, limit):
     """The rule of catching up: of the time by which the request was late, the server makes up for no more than the limit."""
-    late = float(re.search(r"came ([0-9]+) ms after the start", activation_lines[-1]).group(1)) / 1000.0
-    return DASH_DISTANCE * (1.0 - max(0.0, min(late, DASH_SECONDS) - limit) / DASH_SECONDS)
+    return DASH_DISTANCE * (1.0 - max(0.0, min(late or 0.0, DASH_SECONDS) - limit) / DASH_SECONDS)
 
 
 def two_dashes_in_one_outage(report):
@@ -393,8 +398,12 @@ def scenario_outage(report):
         report.check("%s: at most one correction moves the character" % name, all(row["moving"] <= 1 for row in rows))
         report.check("%s: the player sees at most one step" % name, all(len(row["steps"]) <= 1 for row in rows))
         report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < SAME_PLACE_CM for row in rows))
+        late = [seconds_late(row["lines"]) for row in rows]
+        # The repeated moves bring the request back to before the end of the outage.
+        report.check("%s: the repeated moves shorten the delay" % name,
+                     all(value is None or outage - 0.3 < value < outage for value in late), "late by %s s" % late)
         report.check("%s: the way that counts is right" % name,
-                     all(abs(row["way"] - way_that_counts(row["lines"], limit)) < 40.0 for row in rows),
-                     "expected %s cm and a short slide" % [round(way_that_counts(row["lines"], limit)) for row in rows])
+                     all(abs(row["way"] - way_that_counts(value, limit)) < 40.0 for row, value in zip(rows, late)),
+                     "expected %s cm and a short slide" % [round(way_that_counts(value, limit)) for value in late])
     unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime -1")
     yield from two_dashes_in_one_outage(report)
