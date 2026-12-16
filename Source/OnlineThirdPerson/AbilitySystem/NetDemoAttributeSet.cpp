@@ -17,17 +17,27 @@ void UNetDemoAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME_CONDITION_NOTIFY(UNetDemoAttributeSet, MoveSpeed, COND_None, REPNOTIFY_Always);
 }
 
+void UNetDemoAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const
+{
+	Super::PreAttributeBaseChange(Attribute, NewValue);
+	ClampToRange(Attribute, NewValue);
+}
+
 void UNetDemoAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
 {
 	Super::PreAttributeChange(Attribute, NewValue);
+	ClampToRange(Attribute, NewValue);
+}
 
+void UNetDemoAttributeSet::ClampToRange(const FGameplayAttribute& Attribute, float& Value) const
+{
 	if (Attribute == GetHealthAttribute())
 	{
-		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxHealth());
+		Value = FMath::Clamp(Value, 0.f, GetMaxHealth());
 	}
 	else if (Attribute == GetStaminaAttribute())
 	{
-		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxStamina());
+		Value = FMath::Clamp(Value, 0.f, GetMaxStamina());
 	}
 }
 
@@ -53,21 +63,13 @@ void UNetDemoAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCal
 	{
 		const float DamageDone = GetDamage();
 		SetDamage(0.f);
-		SetHealth(FMath::Clamp(GetHealth() - DamageDone, 0.f, GetMaxHealth()));
+		SetHealth(GetHealth() - DamageDone);
 	}
 	else if (Attribute == GetHealingAttribute())
 	{
 		const float HealingDone = GetHealing();
 		SetHealing(0.f);
-		SetHealth(FMath::Clamp(GetHealth() + HealingDone, 0.f, GetMaxHealth()));
-	}
-	else if (Attribute == GetHealthAttribute())
-	{
-		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
-	}
-	else if (Attribute == GetStaminaAttribute())
-	{
-		SetStamina(FMath::Clamp(GetStamina(), 0.f, GetMaxStamina()));
+		SetHealth(GetHealth() + HealingDone);
 	}
 
 	SendEventIfDepleted(GetHealth(), bHealthDepleted, NetDemoTags::Event_Health_Depleted, Data);

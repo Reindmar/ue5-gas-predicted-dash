@@ -27,6 +27,7 @@ public:
 	ATTRIBUTE_ACCESSORS_BASIC(UNetDemoAttributeSet, Healing)
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual bool PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
@@ -46,6 +47,9 @@ private:
 
 	UFUNCTION()
 	void OnRep_MoveSpeed(const FGameplayAttributeData& OldValue);
+
+	/** Health and stamina stay between zero and their maximum, both the base value and the value with modifiers. */
+	void ClampToRange(const FGameplayAttribute& Attribute, float& Value) const;
 
 	/**
 	 * Server only. Sends EventTag to the owner's ability system when Value has just reached zero, so that an ability
