@@ -30,15 +30,6 @@ namespace
 		Name.RemoveFromEnd(TEXT("_C"));
 		return Name;
 	}
-
-	/** "InputTag.Ability.Dash" -> "Dash". */
-	FString LastTagPart(const FGameplayTag& Tag)
-	{
-		FString Left;
-		FString Right;
-		const FString Full = Tag.ToString();
-		return Full.Split(TEXT("."), &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd) ? Right : Full;
-	}
 }
 
 /** A column of text lines that grows downwards. Every line gets a dark plate behind it, so it reads on any background. */
@@ -51,12 +42,7 @@ struct FNetDemoHudColumn
 
 	void Line(const FString& Text, const FLinearColor& Color = FLinearColor::White)
 	{
-		float Width = 0.f;
-		float Height = 0.f;
-		Hud.GetTextSize(Text, Width, Height, nullptr, Scale);
-		Hud.DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X - 4.f, Y, Width + 8.f, Height);
-		Hud.DrawText(Text, Color, X, Y, nullptr, Scale);
-		Y += Height;
+		Row({ Text }, { 0.f }, Color);
 	}
 
 	/** One line made of cells that start at fixed offsets from the column's left edge, so rows form a table. */
@@ -159,7 +145,7 @@ void ANetDemoHUD::DrawStopwatch(FNetDemoHudColumn& Column) const
 		const bool bMine = PlayerController->PlayerState && Record.PlayerId == PlayerController->PlayerState->GetPlayerId();
 		Column.Line(FString::Printf(TEXT("%s %s:  client %s   server %s   other client %s"),
 			bMine ? TEXT("my") : TEXT("their"),
-			Record.InputTag.IsValid() ? *LastTagPart(Record.InputTag) : *Record.DescribeMovement(),
+			Record.InputTag.IsValid() ? *Record.InputTag.GetTagLeafName().ToString() : *Record.DescribeMovement(),
 			*Record.DescribeMark(Record.OwnerSeconds),
 			*Record.DescribeMark(Record.ServerSeconds),
 			*Record.DescribeMark(Record.ObserverSeconds)));

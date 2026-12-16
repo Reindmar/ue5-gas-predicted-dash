@@ -4,6 +4,7 @@
 #include "NetDemoHUD.generated.h"
 
 class UAbilitySystemComponent;
+struct FGameplayTagContainer;
 struct FNetDemoHudColumn;
 
 /**
@@ -31,5 +32,5 @@ private:
 	void DrawCrosshair();
 
 	/** The keys bound to an ability's input tag, as text; empty for an ability no key starts. */
-	FString DescribeKeys(const struct FGameplayTagContainer& SpecTags) const;
+	FString DescribeKeys(const FGameplayTagContainer& SpecTags) const;
 };
