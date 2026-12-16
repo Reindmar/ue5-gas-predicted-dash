@@ -46,9 +46,9 @@ public:
 	virtual bool MakeActivationPayload(const FGameplayAbilityActorInfo& ActorInfo, FGameplayEventData& OutPayload) const;
 
 	/**
-	 * True for an ability that should start in the same character move on the client and on the server, which is an
-	 * ability that moves the character. In the "after" mode UNetDemoAbilitySystemComponent then sends its activation
-	 * request inside that move as well. Of the payload only EventMagnitude fits into a move.
+	 * True for an ability that has to start in the same character move on the client and on the server: one that moves the
+	 * character. In the "after" mode its activation request then travels inside the moves, and the server does not act on the
+	 * RPC (UNetDemoAbilitySystemComponent). Of the payload only EventMagnitude fits into a move.
 	 */
 	virtual bool ShouldSendActivationInMoves() const { return false; }
 

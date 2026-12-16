@@ -49,7 +49,7 @@ void UNetDemoAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 void UNetDemoAbility_Dash::OnDashFinished()
 {
 	// Each side ends when its own copy of the source has run its full time; the server's copy advances only while the
-	// client's moves arrive. The client also reports the end (reliable ServerEndAbility), and the server obeys that
-	// report even when its own copy has not finished, or after a lost activation has not even moved the character yet.
+	// client's moves arrive. The client also reports the end (reliable ServerEndAbility), and the server obeys that report
+	// even when its own copy has not finished: in the "before" mode this cuts a dash short that started late.
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }

@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "NetDemoAbilitySystemComponent.generated.h"
 
+class UNetDemoGameplayAbility;
 struct FNetDemoMoveAbilityRequest;
 
 /**
@@ -26,7 +27,7 @@ public:
 	 * for every client world of the process; listeners compare worlds.
 	 */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAbilityActivatedByInput, const UNetDemoAbilitySystemComponent& /*AbilitySystem*/, const FGameplayTag& /*InputTag*/);
-	static FOnAbilityActivatedByInput OnAbilityActivatedByInput;
+	static ONLINETHIRDPERSON_API FOnAbilityActivatedByInput OnAbilityActivatedByInput;
 
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
@@ -48,6 +49,9 @@ protected:
 
 private:
 	void ActivateFromInput(const FGameplayAbilitySpec& Spec, const FGameplayTag& InputTag);
+
+	/** Starts an ability on the owning client with the data it gathered, and sends the request to the server. */
+	bool ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability, const FGameplayTag& InputTag, FGameplayEventData& Payload);
 
 	/** Server: the prediction key of the last request served from a move. Moves carry one request at a time and repeat it. */
 	FPredictionKey::KeyType LastKeyServedFromMove = 0;

@@ -21,7 +21,7 @@ struct FInputActionValue;
  * to ability input tags.
  * Exists on the server and on every client. Abilities are granted on the server; input handlers run on the owning client.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, MinimalAPI)
 class ANetDemoCharacter : public ACharacter, public IAbilitySystemInterface
 {
 	GENERATED_BODY()

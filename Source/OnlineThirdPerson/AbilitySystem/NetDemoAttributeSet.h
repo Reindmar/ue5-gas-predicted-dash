@@ -12,7 +12,7 @@
  * Every attribute starts at zero: the numbers live in the start-up effect of the ability set, not in code.
  * That effect must set a maximum before the value it limits: a value set first would be clamped to the still-zero maximum.
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UNetDemoAttributeSet : public UAttributeSet
 {
 	GENERATED_BODY()

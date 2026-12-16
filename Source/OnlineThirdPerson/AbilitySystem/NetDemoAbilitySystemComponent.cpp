@@ -86,29 +86,7 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 	bool bActivated = false;
 	if (bStartsOnThisClient && Ability->CanActivateAbility(Spec.Handle, AbilityActorInfo.Get()) && Ability->MakeActivationPayload(*AbilityActorInfo, Payload))
 	{
-		UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
-		// The host of a listen server has nobody to send moves to.
-		const bool bSendInMoves = Movement && !IsOwnerActorAuthoritative() && NetDemoMode::SendsActivationInMoves()
-			&& Ability->ShouldSendActivationInMoves();
-		if (bSendInMoves)
-		{
-			// GAS has no way to leave the RPC out, so it goes with a note that tells the server to wait for the move.
-			Payload.InstigatorTags.AddTag(NetDemoTags::Request_InMoves);
-		}
-
-		// Activating "from an event" is the stock way to send data along: the engine then uses
-		// ServerTryActivateAbilityWithEventData, and the payload reaches ActivateAbility on both sides.
-		bActivated = TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &Payload, *this);
-
-		if (bActivated && bSendInMoves)
-		{
-			// Rides in the move that starts the ability and in the moves after it: a lost packet delays it by about a frame.
-			FNetDemoMoveAbilityRequest Request;
-			Request.AbilityHandle = Spec.Handle;
-			Request.PredictionKey = GetActivationPredictionKey(Spec);
-			Request.EventMagnitude = Payload.EventMagnitude;
-			Movement->SendAbilityRequestInMoves(Request);
-		}
+		bActivated = ActivateWithPayload(Spec, *Ability, InputTag, Payload);
 	}
 	else
 	{
@@ -119,6 +97,33 @@ void UNetDemoAbilitySystemComponent::ActivateFromInput(const FGameplayAbilitySpe
 	{
 		OnAbilityActivatedByInput.Broadcast(*this, InputTag);
 	}
+}
+
+bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilitySpec& Spec, const UNetDemoGameplayAbility& Ability,
+	const FGameplayTag& InputTag, FGameplayEventData& Payload)
+{
+	// The host of a listen server has nobody to send moves to.
+	UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
+	const bool bSendInMoves = Movement && !IsOwnerActorAuthoritative() && NetDemoMode::SendsActivationInMoves() && Ability.ShouldSendActivationInMoves();
+	if (bSendInMoves)
+	{
+		// GAS sends its RPC straight from the activation and has no way to leave it out (AbilitySystemComponent_Abilities.cpp:1937),
+		// so it goes with a note that tells the server to wait for the move.
+		Payload.InstigatorTags.AddTag(NetDemoTags::Request_InMoves);
+	}
+
+	// Activating "from an event" is the stock way to send data along: the engine then uses
+	// ServerTryActivateAbilityWithEventData, and the payload reaches ActivateAbility on both sides.
+	const bool bActivated = TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &Payload, *this);
+	if (bActivated && bSendInMoves)
+	{
+		FNetDemoMoveAbilityRequest Request;
+		Request.AbilityHandle = Spec.Handle;
+		Request.PredictionKey = GetActivationPredictionKey(Spec);
+		Request.EventMagnitude = Payload.EventMagnitude;
+		Movement->SendAbilityRequestInMoves(Request);
+	}
+	return bActivated;
 }
 
 void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request)

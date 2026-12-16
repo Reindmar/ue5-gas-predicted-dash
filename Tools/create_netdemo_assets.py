@@ -475,10 +475,12 @@ def create_ability_set(ability_classes, effect_classes):
 CHARACTER_MESH = "/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple"
 CHARACTER_ANIM_BLUEPRINT = "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"
 
-# Movement settings of the character: tags that stop it, tags that refuse sprinting, sprint speed as a multiple of MoveSpeed.
+# Movement settings of the character: tags that stop it, tags that refuse sprinting, sprint speed as a multiple of MoveSpeed,
+# and how many seconds of a late dash's way the server makes up for at once.
 MOVEMENT_BLOCKERS = ["State.Dead", "State.Stunned"]
 SPRINT_BLOCKERS = ["State.Exhausted"]
 SPRINT_SPEED_MULTIPLIER = 1.6
+MAX_ABILITY_CATCH_UP_TIME = 0.5
 
 
 def create_character(actions, mapping_context, input_config, ability_set):
@@ -495,6 +497,7 @@ def create_character(actions, mapping_context, input_config, ability_set):
     movement.set_editor_property("movement_blocked_tags", tags(MOVEMENT_BLOCKERS))
     movement.set_editor_property("sprint_blocked_tags", tags(SPRINT_BLOCKERS))
     movement.set_editor_property("sprint_speed_multiplier", SPRINT_SPEED_MULTIPLIER)
+    movement.set_editor_property("max_ability_catch_up_time", MAX_ABILITY_CATCH_UP_TIME)
 
     defaults.set_editor_property("input_mapping", mapping_context)
     defaults.set_editor_property("move_action", actions["IA_Move"])
