@@ -50,8 +50,8 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
   the same entry point as the RPC, so all GAS checks apply. GAS offers no way to leave its RPC out, so it is still sent, with
   a tag that tells the server to ignore it and wait for the move.
 - **The server starts the dash when the client did.** If moves before the dash were lost, the server cuts its long step at the
-  client's start time: ordinary movement before it, the dash after it. The client cannot gain distance by naming a wrong
-  time, because the two parts cover the same time as the uncut step.
+  client's start time: ordinary movement before it, the dash after it. Within the engine's step of 0.22 s a wrong time gains
+  the client nothing, because the two parts cover the same time as the uncut step; for longer gaps see the limit below.
 - **Moves are repeated while the dash lasts**, until the server has answered its last move, for at most a second after it. Each
   packet brings the last eight moves again, and the server simulates those it is missing. This is input redundancy, limited to
   the moments that need it.
@@ -59,14 +59,15 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
 - **A late dash is caught up with, up to a limit.** When the connection is gone for longer, the server starts the dash with the
   client's clock, so both end together, and makes up for at most 0.5 s of its way at once (`MaxAbilityCatchUpTime`). The rest
   of the way is lost: the player with the bad connection pays for it, and the others do not see a character fly across the
-  map. The start cannot be named earlier than the last move that came without the request.
+  map. The start cannot be named earlier than the last move the server accepted without the request, so a modified client gains
+  no more than it would by staying silent for that long.
 
   | Nothing gets through, from the key press on | Way that counts, of 1500 cm | Corrections that move the character |
   |---|---|---|
   | 0.3 s | all of it | none |
-  | 0.7 s | 1353-1359 cm | one, 162-171 cm |
-  | 1.3 s, longer than the dash | 760 cm | one, 752-757 cm |
-  | 1.3 s with the limit raised to 1.0 s | all of it | one, 4-14 cm |
+  | 0.7 s | 1348-1359 cm | one, 162-171 cm |
+  | 1.3 s, longer than the dash | 760 cm | one, 752-765 cm |
+  | 1.3 s with the limit raised to 1.0 s | all of it | one, 1-16 cm |
 
 - **A replay repeats the moves as they were made**, in both modes. After a correction the client replays its unanswered moves, and three
   details of the engine made that jump further than the mistake it corrected. They are worked around in the project's movement
@@ -150,6 +151,8 @@ Without the word `after` the stock dash is measured. Close the editor first. The
   packet lost in the last 80 ms of sliding can then cost a correction of a few centimetres.
 - Walking that is lost before the dash is made up for only within the engine's own step, 0.22 s. After 0.25 s without moves the
   engine also keeps the character walking on the server by itself, so after an outage in full run the start of the dash differs.
+- After more than 1.25 s of silence the engine gives the remaining moves of the first packet no time. If a dash is still running
+  then, the server stays up to 80 ms behind until a correction.
 - A jump can still be longer than the error it corrects: by up to 8 cm on a dash in the "before" mode, and by up to 24 cm in
   either mode when the character starts to run.
 - A refused dash looks the same in both modes: with 150 ms of lag each way the client gets about
@@ -157,7 +160,8 @@ Without the word `after` the stock dash is measured. Close the editor first. The
 - Stun, slow and exhaustion reach the owning client by replication, so for about one round trip it predicts the old speed.
 - Hits are checked by distance and line of sight at the moment the request arrives. There is no lag compensation.
 - The engine's check of the client's clock (`bMovementTimeDiscrepancyDetection`) is off by default and the project leaves it
-  off; a sped-up client is as possible here as in any project with stock character movement.
+  off; a sped-up client is as possible here as in any project with stock character movement. A project that turns the check on
+  has to count the time of a catch-up for it as well.
 - All numbers come from one PC that runs the server and both clients. That is also why the stopwatch can compare clocks.
 - Prediction keys inside moves were checked with the default replication system, not with Iris.
 
