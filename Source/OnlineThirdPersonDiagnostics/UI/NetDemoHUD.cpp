@@ -146,7 +146,8 @@ void ANetDemoHUD::DrawConnectionLost(FNetDemoHudCanvas& HudCanvas) const
 	const double SilentSeconds = Connection && Connection->LastReceiveRealtime > 0.0
 		? FPlatformTime::Seconds() - Connection->LastReceiveRealtime
 		: 0.0;
-	if (SilentSeconds > NoticeableSeconds)
+	// A long frame is a pause of this PC and not of the network, so it does not count.
+	if (SilentSeconds - GetWorld()->DeltaRealTimeSeconds > NoticeableSeconds)
 	{
 		// Above the character's head, which stands in the middle of the screen.
 		const FNetDemoHudSpan Text{ FString::Printf(TEXT("CONNECTION LOST  %.1f s"), SilentSeconds), NetDemoHudColors::Bad };
