@@ -47,8 +47,8 @@ public:
 
 	/**
 	 * True for an ability that has to start in the same character move on the client and on the server: one that moves the
-	 * character. In the "after" mode its activation request then travels inside the moves, and the server does not act on the
-	 * RPC (UNetDemoAbilitySystemComponent). Of the payload only EventMagnitude fits into a move.
+	 * character. In the "after" mode its activation request then travels inside the moves instead of an RPC
+	 * (UNetDemoAbilitySystemComponent). Of the payload only EventMagnitude fits into a move.
 	 */
 	virtual bool ShouldSendActivationInMoves() const { return false; }
 

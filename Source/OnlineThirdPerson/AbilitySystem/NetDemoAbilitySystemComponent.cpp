@@ -2,7 +2,6 @@
 
 #include "AbilitySystem/NetDemoGameplayAbility.h"
 #include "Character/NetDemoCharacterMovementComponent.h"
-#include "NetDemoGameplayTags.h"
 #include "NetDemoMode.h"
 
 namespace
@@ -105,12 +104,7 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 	// The host of a listen server has nobody to send moves to.
 	UNetDemoCharacterMovementComponent* Movement = Cast<UNetDemoCharacterMovementComponent>(AbilityActorInfo->MovementComponent.Get());
 	const bool bSendInMoves = Movement && !IsOwnerActorAuthoritative() && NetDemoMode::SendsActivationInMoves() && Ability.ShouldSendActivationInMoves();
-	if (bSendInMoves)
-	{
-		// GAS sends its RPC straight from the activation and has no way to leave it out (AbilitySystemComponent_Abilities.cpp:1937),
-		// so it goes with a note that tells the server to wait for the move.
-		Payload.InstigatorTags.AddTag(NetDemoTags::Request_InMoves);
-	}
+	const TGuardValue<bool> ActivationGuard(bActivationTravelsInMoves, bSendInMoves);
 
 	// Activating "from an event" is the stock way to send data along: the engine then uses
 	// ServerTryActivateAbilityWithEventData, and the payload reaches ActivateAbility on both sides.
@@ -142,15 +136,16 @@ void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDe
 	InternalServerTryActivateAbility(Request.AbilityHandle, true, Request.PredictionKey, &Payload);
 }
 
-void UNetDemoAbilitySystemComponent::InternalServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityToActivate, bool InputPressed,
-	const FPredictionKey& PredictionKey, const FGameplayEventData* TriggerEventData)
+bool UNetDemoAbilitySystemComponent::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack)
 {
-	// The RPC comes ahead of the moves in its packet and cannot say when the ability started. Serving it would start a dash
-	// at the last move the server has, too early if moves were lost since. The move with the same request is right behind.
-	if (TriggerEventData && TriggerEventData->InstigatorTags.HasTagExact(NetDemoTags::Request_InMoves))
+	// GAS sends this RPC straight from the activation and has no switch for it. It would reach the server ahead of the moves in
+	// the same packet and, not knowing when the ability started, start a dash at the last move the server has: too early if
+	// moves were lost since.
+	if (bActivationTravelsInMoves
+		&& Function->GetFName() == GET_FUNCTION_NAME_CHECKED(UNetDemoAbilitySystemComponent, ServerTryActivateAbilityWithEventData))
 	{
-		return;
+		return true;
 	}
 
-	Super::InternalServerTryActivateAbility(AbilityToActivate, InputPressed, PredictionKey, TriggerEventData);
+	return Super::CallRemoteFunction(Function, Parameters, OutParms, Stack);
 }
