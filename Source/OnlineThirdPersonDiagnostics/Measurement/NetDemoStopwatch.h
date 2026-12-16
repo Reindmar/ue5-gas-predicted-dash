@@ -43,8 +43,8 @@ public:
 	/** Client: a finished record that the server sent. */
 	void AddFinishedRecord(const FNetDemoStopwatchRecord& Record);
 
-	/** Client: the last finished records, oldest first. */
-	const TArray<FNetDemoStopwatchRecord>& GetRecentRecords() const { return RecentRecords; }
+	/** Client: the finished record of what this player pressed at this moment, or null if it has not come or is long past. */
+	const FNetDemoStopwatchRecord* FindRecord(int32 PlayerId, double PressSeconds) const;
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;

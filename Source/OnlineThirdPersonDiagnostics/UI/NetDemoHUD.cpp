@@ -11,6 +11,7 @@
 #include "Measurement/NetDemoCorrectionHistory.h"
 #include "Measurement/NetDemoDashHistory.h"
 #include "NetDemoMode.h"
+#include "UI/NetDemoDashTimeline.h"
 #include "UI/NetDemoHudCanvas.h"
 #include "UI/NetDemoStatePanel.h"
 #include "UObject/ConstructorHelpers.h"
@@ -55,6 +56,7 @@ void ANetDemoHUD::DrawHUD()
 	DrawCorrections(HudCanvas);
 	DrawConnectionLost(HudCanvas);
 	DrawTally(HudCanvas);
+	DrawTimeline(HudCanvas);
 	DrawOwnCharacter(HudCanvas);
 }
 
@@ -162,6 +164,15 @@ void ANetDemoHUD::DrawTally(FNetDemoHudCanvas& HudCanvas) const
 	const FNetDemoHudSpan Separator{ TEXT("  \u00B7  "), NetDemoHudColors::Dim };
 	HudCanvas.DrawCaption({ { { Title, Describe(false), Separator, Describe(true) }, HudCanvas.MakeFont(TallyFont, true) } },
 		{ FVector2D(HudCanvas.GetWidth() * 0.5, HudCanvas.GetHeight() - HudCanvas.Scaled(Margin + HintHeight)), FVector2D(0.5, 1.0) });
+}
+
+void ANetDemoHUD::DrawTimeline(FNetDemoHudCanvas& HudCanvas) const
+{
+	if (const APlayerState* PlayerState = GetOwningPlayerController()->PlayerState)
+	{
+		const FVector2D Corner(HudCanvas.GetWidth() - HudCanvas.Scaled(Margin), HudCanvas.GetHeight() - HudCanvas.Scaled(Margin));
+		NetDemoDashTimeline::Draw(HudCanvas, *GetWorld(), PlayerState->GetPlayerId(), { Corner, FVector2D(1.0, 1.0) });
+	}
 }
 
 void ANetDemoHUD::DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const

@@ -30,7 +30,11 @@ namespace
 	/** Honest play opens one record per dash; the cap only stops a client from flooding the server and the other players. */
 	constexpr int32 MaxOpenRecordsPerCharacter = 4;
 
-	constexpr int32 MaxRecentRecords = 3;
+	/** Enough for the last dashes of one player among the dashes and jumps of everybody. */
+	constexpr int32 MaxRecentRecords = 16;
+
+	/** Two listeners that hear of one key press read the clock one after the other. */
+	constexpr double SamePressSeconds = 0.05;
 
 	/** Right after it spawns a character is dropped onto the floor; that is not a movement anybody started. */
 	constexpr float SpawnSettleSeconds = 1.f;
@@ -168,6 +172,14 @@ void UNetDemoStopwatch::AddFinishedRecord(const FNetDemoStopwatchRecord& Record)
 	{
 		RecentRecords.RemoveAt(0);
 	}
+}
+
+const FNetDemoStopwatchRecord* UNetDemoStopwatch::FindRecord(int32 PlayerId, double PressSeconds) const
+{
+	return RecentRecords.FindByPredicate([PlayerId, PressSeconds](const FNetDemoStopwatchRecord& Record)
+	{
+		return Record.PlayerId == PlayerId && FMath::Abs(Record.PressSeconds - PressSeconds) < SamePressSeconds;
+	});
 }
 
 FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOpenRecord(const ACharacter& Character,

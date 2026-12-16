@@ -36,6 +36,7 @@ private:
 	/** How many dashes of each mode the server has pulled back since the session began. */
 	void DrawTally(FNetDemoHudCanvas& HudCanvas) const;
 
+	void DrawTimeline(FNetDemoHudCanvas& HudCanvas) const;
 	void DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const;
 	void DrawOtherCharacters(FNetDemoHudCanvas& HudCanvas);
 	void DrawCrosshair();
