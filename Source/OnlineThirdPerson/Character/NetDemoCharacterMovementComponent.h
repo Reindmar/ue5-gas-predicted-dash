@@ -217,17 +217,19 @@ private:
 	/** Whether a Root Motion Source was moving the character at the last movement update. */
 	uint8 bRootMotionWasActive : 1 = false;
 
-	/** Owning client: a correction has arrived and its replay has not happened yet. */
-	uint8 bCorrectionPending : 1 = false;
+	struct FPendingCorrection
+	{
+		/** Where the character stood when the first correction of the frame arrived. */
+		FVector LocationBefore = FVector::ZeroVector;
 
-	/** Pending correction: where the character stood when it arrived. */
-	FVector LocationBeforeCorrection = FVector::ZeroVector;
+		/** How far client and server were apart in the corrected move. */
+		float Error = 0.f;
 
-	/** Pending correction: how far client and server were apart in the corrected move. */
-	float PendingCorrectionError = 0.f;
+		float MoveTimeStamp = 0.f;
+	};
 
-	/** Pending correction: the time stamp of the corrected move. */
-	float PendingCorrectionTimeStamp = 0.f;
+	/** Owning client: a correction that has arrived and whose replay has not happened yet. */
+	TOptional<FPendingCorrection> PendingCorrection;
 
 	/** Owning client: the request every new move takes along, until the server answers a move that carried it. */
 	FNetDemoMoveAbilityRequest UnansweredAbilityRequest;

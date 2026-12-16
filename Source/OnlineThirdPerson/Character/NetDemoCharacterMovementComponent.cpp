@@ -248,7 +248,8 @@ void UNetDemoCharacterMovementComponent::SimulateTimeBeforeStart(const FNetDemoN
 	// velocity of a whole step.
 	const float StartTimeStamp = Move.AbilityRequest.StartTimeStamp;
 	const float ServerTimeStamp = GetPredictionData_Server_Character()->CurrentClientTimeStamp;
-	if (StartTimeStamp <= ServerTimeStamp || StartTimeStamp >= Move.TimeStamp)
+	const bool bStartsInsideStep = StartTimeStamp > ServerTimeStamp && StartTimeStamp < Move.TimeStamp;
+	if (!bStartsInsideStep)
 	{
 		return;
 	}
@@ -381,15 +382,15 @@ void UNetDemoCharacterMovementComponent::OnClientCorrectionReceived(FNetworkPred
 {
 	// The engine calls this before it moves the character to the server's position. The place it stood in is kept
 	// until the replay (ClientUpdatePositionAfterServerUpdate) shows where the correction really leaves it.
-	if (!bCorrectionPending)
+	if (!PendingCorrection.IsSet())
 	{
-		bCorrectionPending = true;
-		LocationBeforeCorrection = UpdatedComponent->GetComponentLocation();
+		PendingCorrection.Emplace().LocationBefore = UpdatedComponent->GetComponentLocation();
 	}
 
 	// The engine has just made the corrected move the last acknowledged one; it still remembers where the client ended it.
-	PendingCorrectionError = ClientData.LastAckedMove.IsValid() ? FVector::Dist(ClientData.LastAckedMove->SavedLocation, NewLocation) : 0.f;
-	PendingCorrectionTimeStamp = TimeStamp;
+	const FSavedMove_Character* CorrectedMove = ClientData.LastAckedMove.Get();
+	PendingCorrection->Error = CorrectedMove ? FVector::Dist(CorrectedMove->SavedLocation, NewLocation) : 0.f;
+	PendingCorrection->MoveTimeStamp = TimeStamp;
 
 	Super::OnClientCorrectionReceived(ClientData, TimeStamp, NewLocation, NewVelocity, NewMovementBaseInterfaceData, NewBaseBoneName, bHasBase,
 		bBaseRelativePosition, ServerMovementMode, ServerGravityDirection);
@@ -403,11 +404,12 @@ bool UNetDemoCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 	const bool bResult = Super::ClientUpdatePositionAfterServerUpdate();
 	bWantsToSprint = bRealWantsToSprint;
 
-	if (bCorrectionPending)
+	if (PendingCorrection.IsSet())
 	{
-		bCorrectionPending = false;
-		OnPositionCorrected.Broadcast(*this, FVector::Dist(LocationBeforeCorrection, UpdatedComponent->GetComponentLocation()), PendingCorrectionError,
-			GetPredictionData_Client_Character()->CurrentTimeStamp - PendingCorrectionTimeStamp);
+		const float JumpDistance = FVector::Dist(PendingCorrection->LocationBefore, UpdatedComponent->GetComponentLocation());
+		const float SecondsSinceMove = GetPredictionData_Client_Character()->CurrentTimeStamp - PendingCorrection->MoveTimeStamp;
+		OnPositionCorrected.Broadcast(*this, JumpDistance, PendingCorrection->Error, SecondsSinceMove);
+		PendingCorrection.Reset();
 	}
 	return bResult;
 }
