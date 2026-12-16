@@ -37,7 +37,7 @@ void ANetDemoMeasurementRelay::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void ANetDemoMeasurementRelay::ServerReportOwnerMarks_Implementation(FName Movement, FGameplayTag InputTag, double PressSeconds, double MovementSeconds)
+void ANetDemoMeasurementRelay::ServerReportOwnerMarks_Implementation(ENetDemoTimedMovement Movement, FGameplayTag InputTag, double PressSeconds, double MovementSeconds)
 {
 	// A client reports only about its own character, so the server takes the character from the sender, not from the message.
 	const APlayerController* Sender = Cast<APlayerController>(GetOwner());
@@ -47,7 +47,7 @@ void ANetDemoMeasurementRelay::ServerReportOwnerMarks_Implementation(FName Movem
 	}
 }
 
-void ANetDemoMeasurementRelay::ServerReportObserverMark_Implementation(ACharacter* Character, FName Movement, double MovementSeconds)
+void ANetDemoMeasurementRelay::ServerReportObserverMark_Implementation(ACharacter* Character, ENetDemoTimedMovement Movement, double MovementSeconds)
 {
 	// A client observes other players' characters only; about its own it reports through ServerReportOwnerMarks.
 	const APlayerController* Sender = Cast<APlayerController>(GetOwner());

@@ -85,15 +85,15 @@ void UNetDemoStopwatch::HandleAbilityActivatedByInput(const UNetDemoAbilitySyste
 
 void UNetDemoStopwatch::HandleRootMotionStarted(const UNetDemoCharacterMovementComponent& MovementComponent)
 {
-	MarkMovementStart(MovementComponent, NetDemoStopwatchMovement::RootMotion);
+	MarkMovementStart(MovementComponent, ENetDemoTimedMovement::RootMotion);
 }
 
 void UNetDemoStopwatch::HandleLeftGround(const UNetDemoCharacterMovementComponent& MovementComponent)
 {
-	MarkMovementStart(MovementComponent, NetDemoStopwatchMovement::LeftGround);
+	MarkMovementStart(MovementComponent, ENetDemoTimedMovement::LeftGround);
 }
 
-void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent, FName Movement)
+void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent, ENetDemoTimedMovement Movement)
 {
 	ACharacter* Character = MovementComponent.GetCharacterOwner();
 	if (!Character || MovementComponent.GetWorld() != GetWorld() || Character->GetGameTimeSinceCreation() < SpawnSettleSeconds)
@@ -114,7 +114,7 @@ void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementCompone
 		if (Character->IsLocallyControlled())
 		{
 			// Only a dash is started by an ability input. A movement that no fresh press explains is reported without one.
-			const bool bCausedByPress = Movement == NetDemoStopwatchMovement::RootMotion
+			const bool bCausedByPress = Movement == ENetDemoTimedMovement::RootMotion
 				&& Now - LastPressSeconds < PressToMovementSeconds;
 			Relay->ServerReportOwnerMarks(Movement, bCausedByPress ? LastPressTag : FGameplayTag(), bCausedByPress ? LastPressSeconds : 0.0, Now);
 		}
@@ -125,7 +125,7 @@ void UNetDemoStopwatch::MarkMovementStart(const UNetDemoCharacterMovementCompone
 	}
 }
 
-void UNetDemoStopwatch::ReceiveOwnerMarks(ACharacter& Character, FName Movement, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds)
+void UNetDemoStopwatch::ReceiveOwnerMarks(ACharacter& Character, ENetDemoTimedMovement Movement, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds)
 {
 	if (!IsPlausibleClientTime(MovementSeconds))
 	{
@@ -142,7 +142,7 @@ void UNetDemoStopwatch::ReceiveOwnerMarks(ACharacter& Character, FName Movement,
 	}
 }
 
-void UNetDemoStopwatch::ReceiveObserverMark(ACharacter& Character, FName Movement, double MovementSeconds)
+void UNetDemoStopwatch::ReceiveObserverMark(ACharacter& Character, ENetDemoTimedMovement Movement, double MovementSeconds)
 {
 	// Another client can see the movement only after the server made it, so an observer's mark never opens a record.
 	// With several observers the record keeps the one who saw the movement first.
@@ -162,7 +162,7 @@ void UNetDemoStopwatch::AddFinishedRecord(const FNetDemoStopwatchRecord& Record)
 	}
 }
 
-FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOpenRecord(const ACharacter& Character, FName Movement, double MarkSeconds)
+FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOpenRecord(const ACharacter& Character, ENetDemoTimedMovement Movement, double MarkSeconds)
 {
 	// A mark carries the time it was taken, so a late report still lands in the right record while that record is open.
 	for (FOpenRecord& Open : OpenRecords)
@@ -176,18 +176,16 @@ FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOpenRecord(const ACharacter& Cha
 	return nullptr;
 }
 
-FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOrAddOpenRecord(ACharacter& Character, FName Movement, double MarkSeconds)
+FNetDemoStopwatchRecord* UNetDemoStopwatch::FindOrAddOpenRecord(ACharacter& Character, ENetDemoTimedMovement Movement, double MarkSeconds)
 {
 	FNetDemoStopwatchRecord* Record = FindOpenRecord(Character, Movement, MarkSeconds);
 	return Record ? Record : AddOpenRecord(Character, Movement);
 }
 
-FNetDemoStopwatchRecord* UNetDemoStopwatch::AddOpenRecord(ACharacter& Character, FName Movement)
+FNetDemoStopwatchRecord* UNetDemoStopwatch::AddOpenRecord(ACharacter& Character, ENetDemoTimedMovement Movement)
 {
-	// The name can come from a client, so only the two known ones are taken.
-	const bool bKnownMovement = Movement == NetDemoStopwatchMovement::RootMotion || Movement == NetDemoStopwatchMovement::LeftGround;
 	const int32 OpenForCharacter = Algo::CountIf(OpenRecords, [&Character](const FOpenRecord& Open) { return Open.Character == &Character; });
-	if (!bKnownMovement || OpenForCharacter >= MaxOpenRecordsPerCharacter)
+	if (OpenForCharacter >= MaxOpenRecordsPerCharacter)
 	{
 		return nullptr;
 	}
@@ -220,7 +218,7 @@ void UNetDemoStopwatch::FinishRecord(int32 RecordId)
 
 	UE_LOG(LogNetDemo, Log, TEXT("Stopwatch: player=%d movement=%s input=%s owner=%s server=%s observer=%s pressed=%.3f"),
 		Record.PlayerId,
-		*Record.Movement.ToString(),
+		*Record.DescribeMovement(),
 		*Record.InputTag.ToString(),
 		*Record.DescribeMark(Record.OwnerSeconds),
 		*Record.DescribeMark(Record.ServerSeconds),

@@ -36,8 +36,8 @@ public:
 	 * Server: marks that a client reported through its relay. They are a client's word: a time far from the server's
 	 * clock is ignored, and no client can make the server keep more than a few records per character.
 	 */
-	void ReceiveOwnerMarks(ACharacter& Character, FName Movement, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds);
-	void ReceiveObserverMark(ACharacter& Character, FName Movement, double MovementSeconds);
+	void ReceiveOwnerMarks(ACharacter& Character, ENetDemoTimedMovement Movement, const FGameplayTag& InputTag, double PressSeconds, double MovementSeconds);
+	void ReceiveObserverMark(ACharacter& Character, ENetDemoTimedMovement Movement, double MovementSeconds);
 
 	/** Client: a finished record that the server sent. */
 	void AddFinishedRecord(const FNetDemoStopwatchRecord& Record);
@@ -64,16 +64,16 @@ private:
 	void HandleLogout(AGameModeBase* GameMode, AController* Exiting);
 
 	/** Any machine: takes this machine's mark for a movement that has just begun and passes it on. */
-	void MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent, FName Movement);
+	void MarkMovementStart(const UNetDemoCharacterMovementComponent& MovementComponent, ENetDemoTimedMovement Movement);
 
 	/** Server: the open record of this character and movement that a mark taken at MarkSeconds belongs to, or null. */
-	FNetDemoStopwatchRecord* FindOpenRecord(const ACharacter& Character, FName Movement, double MarkSeconds);
+	FNetDemoStopwatchRecord* FindOpenRecord(const ACharacter& Character, ENetDemoTimedMovement Movement, double MarkSeconds);
 
 	/** Server: the same, and opens a record when there is none. Null only when AddOpenRecord refuses. */
-	FNetDemoStopwatchRecord* FindOrAddOpenRecord(ACharacter& Character, FName Movement, double MarkSeconds);
+	FNetDemoStopwatchRecord* FindOrAddOpenRecord(ACharacter& Character, ENetDemoTimedMovement Movement, double MarkSeconds);
 
-	/** Server: opens a record; null when the movement is unknown or the character already has as many records as allowed. */
-	FNetDemoStopwatchRecord* AddOpenRecord(ACharacter& Character, FName Movement);
+	/** Server: opens a record; null when the character already has as many records as allowed. */
+	FNetDemoStopwatchRecord* AddOpenRecord(ACharacter& Character, ENetDemoTimedMovement Movement);
 
 	/** Server: stops waiting for reports, logs the record and sends it to every client. */
 	void FinishRecord(int32 RecordId);

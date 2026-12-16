@@ -3,15 +3,16 @@
 #include "GameplayTagContainer.h"
 #include "NetDemoStopwatchRecord.generated.h"
 
-/** The movements the stopwatch times; the names appear in the log. */
-namespace NetDemoStopwatchMovement
+/** The movements the stopwatch times. Their names appear in the log, where Tools/pie_test.py looks for them. */
+UENUM()
+enum class ENetDemoTimedMovement : uint8
 {
 	/** A Root Motion Source began to move the character: in this project, a dash. */
-	inline const FName RootMotion(TEXT("RootMotion"));
+	RootMotion,
 
 	/** The character left the ground: a jump, or a step off an edge. */
-	inline const FName LeftGround(TEXT("LeftGround"));
-}
+	LeftGround
+};
 
 /**
  * One finished stopwatch record: the moment a key was pressed and the moments the movement it caused began on the pressing
@@ -28,9 +29,8 @@ struct FNetDemoStopwatchRecord
 	UPROPERTY()
 	int32 PlayerId = INDEX_NONE;
 
-	/** One of NetDemoStopwatchMovement. */
 	UPROPERTY()
-	FName Movement;
+	ENetDemoTimedMovement Movement = ENetDemoTimedMovement::RootMotion;
 
 	/** The ability input that was pressed. Empty for a movement no ability starts, or when the presser's report is missing. */
 	UPROPERTY()
@@ -65,6 +65,11 @@ struct FNetDemoStopwatchRecord
 			}
 		}
 		return Start;
+	}
+
+	FString DescribeMovement() const
+	{
+		return StaticEnum<ENetDemoTimedMovement>()->GetNameStringByValue(static_cast<int64>(Movement));
 	}
 
 	/** "+172.4 ms" for a mark, or "none" when it is missing. */
