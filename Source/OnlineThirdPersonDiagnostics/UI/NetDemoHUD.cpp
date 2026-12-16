@@ -105,19 +105,20 @@ FString ANetDemoHUD::DescribeNetwork() const
 		return TEXT("Network: no connection");
 	}
 
-	// The measured share swings by several percent, so the emulated one is shown when there is one.
-	float LossPercent = Connection->GetInLossPercentage().GetAvgLossPercentage() * 100.f;
-#if DO_ENABLE_NET_TEST
-	if (Connection->PacketSimulationSettings.PktIncomingLoss > 0)
+	// The emulated loss: the share the connection measures swings by several percent from second to second.
+	FString Loss;
+	if (FilmingControls->GetNetworkPreset() == ENetDemoNetworkPreset::LossBursts)
 	{
-		LossPercent = Connection->PacketSimulationSettings.PktIncomingLoss;
+		Loss = TEXT(" \u00B7 all packets lost for a moment, twice a second");
+	}
+#if DO_ENABLE_NET_TEST
+	else if (Connection->PacketSimulationSettings.PktIncomingLoss > 0)
+	{
+		Loss = FString::Printf(TEXT(" \u00B7 %d%% packets lost"), Connection->PacketSimulationSettings.PktIncomingLoss);
 	}
 #endif
 	const float RoundTrip = FMath::GridSnap(PlayerState->GetPingInMilliseconds(), 10.f);
-	const FString Loss = FilmingControls->GetNetworkPreset() == ENetDemoNetworkPreset::LossBursts
-		? FString(TEXT("all packets lost for a moment, twice a second"))
-		: FString::Printf(TEXT("%.0f%% packets lost"), LossPercent);
-	return FString::Printf(TEXT("Network: \u2248%.0f ms round trip \u00B7 %s"), RoundTrip, *Loss);
+	return FString::Printf(TEXT("Network: \u2248%.0f ms round trip%s"), RoundTrip, *Loss);
 }
 
 void ANetDemoHUD::DrawCorrections(FNetDemoHudCanvas& HudCanvas) const
