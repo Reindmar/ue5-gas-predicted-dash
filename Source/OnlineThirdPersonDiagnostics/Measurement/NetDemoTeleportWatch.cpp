@@ -8,6 +8,7 @@
 #include "GameFramework/GameNetworkManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Measurement/NetDemoMeasurementRelay.h"
+#include "TimerManager.h"
 
 void UNetDemoTeleportWatch::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -70,11 +71,15 @@ void UNetDemoTeleportWatch::HandleTransformUpdated(USceneComponent* Root, EUpdat
 		return;
 	}
 
+	// Sent from the next tick: the automatic tests teleport from an editor script, and while one runs the engine executes every
+	// RPC on the spot instead of sending it (AActor::GetFunctionCallspace).
+	const float MoveTimeStamp = Movement->GetPredictionData_Server_Character()->CurrentClientTimeStamp;
 	for (TActorIterator<ANetDemoMeasurementRelay> It(GetWorld()); It; ++It)
 	{
 		if (It->GetOwner() == Character->GetController())
 		{
-			It->ClientReportTeleport(Movement->GetPredictionData_Server_Character()->CurrentClientTimeStamp);
+			GetWorld()->GetTimerManager().SetTimerForNextTick(
+				FTimerDelegate::CreateUObject(*It, &ANetDemoMeasurementRelay::ClientReportTeleport, MoveTimeStamp));
 		}
 	}
 }
