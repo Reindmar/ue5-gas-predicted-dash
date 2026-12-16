@@ -111,6 +111,14 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 	const bool bActivated = TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &Payload, *this);
 	if (bActivated && bSendInMoves)
 	{
+		// Moves carry one request at a time. One that is replaced before it was answered never reaches the server, so it counts
+		// as refused; otherwise its predicted cost would stay on this client for good.
+		const FNetDemoMoveAbilityRequest& Unanswered = Movement->GetUnansweredAbilityRequest();
+		if (Unanswered.IsValid())
+		{
+			ClientActivateAbilityFailed(Unanswered.AbilityHandle, Unanswered.PredictionKey.Current);
+		}
+
 		FNetDemoMoveAbilityRequest Request;
 		Request.AbilityHandle = Spec.Handle;
 		Request.PredictionKey = GetActivationPredictionKey(Spec);

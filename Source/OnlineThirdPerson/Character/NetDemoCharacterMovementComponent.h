@@ -81,6 +81,9 @@ public:
 	 */
 	void SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request);
 
+	/** Owning client only: the request that still travels in moves; invalid when the server has answered it. */
+	const FNetDemoMoveAbilityRequest& GetUnansweredAbilityRequest() const { return UnansweredAbilityRequest; }
+
 	/**
 	 * True while the sprint request of the current move is granted by this machine's tags.
 	 * For one move the request is the same on client and server; the tags are not. They reach the client by replication,
