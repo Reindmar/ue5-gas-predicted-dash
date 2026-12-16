@@ -40,6 +40,12 @@ void ANetDemoMeasurementRelay::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ANetDemoMeasurementRelay::ServerReportOwnerMarks_Implementation(ENetDemoTimedMovement Movement,
 	FGameplayTag InputTag, double PressSeconds, double MovementSeconds)
 {
+	// The network carries more values than the enum has, and a modified client can send one of them.
+	if (Movement > ENetDemoTimedMovement::LeftGround)
+	{
+		return;
+	}
+
 	// A client reports only about its own character, so the server takes the character from the sender, not from the message.
 	const APlayerController* Sender = Cast<APlayerController>(GetOwner());
 	if (ACharacter* Character = Sender ? Sender->GetCharacter() : nullptr)
