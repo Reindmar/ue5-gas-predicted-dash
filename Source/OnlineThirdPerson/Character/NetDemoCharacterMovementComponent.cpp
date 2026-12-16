@@ -239,6 +239,7 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 	if (bMoveAccepted)
 	{
 		LastAcceptedMoveTimeStamp = Move.TimeStamp;
+		LastAcceptedMoveSeconds = GetWorld()->GetTimeSeconds();
 	}
 
 	Super::ServerMove_PerformMovement(MoveData);
@@ -278,6 +279,12 @@ void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& So
 	{
 		WayTime = FMath::Min(WayTime, Source.GetDuration());
 	}
+
+	// Only for as long as the server itself heard nothing. Otherwise a modified client could send a single move from the
+	// future and be given the whole dash at once. Packets do not arrive evenly, hence the allowance.
+	constexpr float ArrivalJitter = 0.1f;
+	const float SecondsOfSilence = static_cast<float>(GetWorld()->GetTimeSeconds() - LastAcceptedMoveSeconds);
+	WayTime = FMath::Min(WayTime, SecondsOfSilence + ArrivalJitter);
 	UE_LOG(LogNetDemo, Log, TEXT("Activation: the request came %.0f ms after the start, %.0f ms of the way are made up for%s"),
 		TimeSinceStart * 1000.f, WayTime * 1000.f, bEndedOnClient ? TEXT(", the client's dash is over") : TEXT(""));
 

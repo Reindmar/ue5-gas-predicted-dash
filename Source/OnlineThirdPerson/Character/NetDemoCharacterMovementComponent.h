@@ -218,6 +218,9 @@ private:
 	/** Server: the time stamp of the last move accepted from the client. The engine's own record also takes rejected moves. */
 	float LastAcceptedMoveTimeStamp = 0.f;
 
+	/** Server: world time when that move arrived. */
+	double LastAcceptedMoveSeconds = 0.0;
+
 	/** The moves of the packet being written on the owning client or read on the server. */
 	FNetDemoNetworkMoveDataContainer PacketMoves;
 
