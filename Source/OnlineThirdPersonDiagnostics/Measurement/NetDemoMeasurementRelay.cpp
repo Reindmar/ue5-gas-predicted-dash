@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "Measurement/NetDemoCorrectionHistory.h"
 #include "Measurement/NetDemoStopwatch.h"
 
 ANetDemoMeasurementRelay::ANetDemoMeasurementRelay()
@@ -69,4 +70,9 @@ void ANetDemoMeasurementRelay::ServerReportObserverMark_Implementation(ACharacte
 void ANetDemoMeasurementRelay::ClientShowRecord_Implementation(const FNetDemoStopwatchRecord& Record)
 {
 	GetWorld()->GetSubsystem<UNetDemoStopwatch>()->AddFinishedRecord(Record);
+}
+
+void ANetDemoMeasurementRelay::ClientReportTeleport_Implementation(float MoveTimeStamp)
+{
+	GetWorld()->GetSubsystem<UNetDemoCorrectionHistory>()->AddTeleport(MoveTimeStamp);
 }

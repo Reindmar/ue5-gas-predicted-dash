@@ -8,7 +8,6 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
-#include "Measurement/NetDemoCorrectionCounter.h"
 #include "NetDemoMode.h"
 #include "UI/NetDemoHudCanvas.h"
 #include "UI/NetDemoStatePanel.h"
@@ -52,15 +51,11 @@ void ANetDemoHUD::DrawNetwork(FNetDemoHudCanvas& HudCanvas) const
 	const APlayerController* PlayerController = GetOwningPlayerController();
 	const APlayerState* PlayerState = PlayerController ? PlayerController->PlayerState : nullptr;
 	const UNetConnection* Connection = PlayerController ? PlayerController->GetNetConnection() : nullptr;
-	const UNetDemoCorrectionCounter* Corrections = GetWorld()->GetSubsystem<UNetDemoCorrectionCounter>();
 
 	const float LossPercent = Connection ? Connection->GetInLossPercentage().GetAvgLossPercentage() * 100.f : 0.f;
 	const FNetDemoHudRow Rows[] = {
 		{ { NetDemoMode::IsAfter() ? TEXT("AFTER") : TEXT("BEFORE") } },
-		{ { FString::Printf(TEXT("%.0f ms round trip, %.0f%% packets lost"), PlayerState ? PlayerState->GetPingInMilliseconds() : 0.f, LossPercent) } },
-		{ { FString::Printf(TEXT("%d corrections in the last %.0f s, largest jump %.0f cm"),
-			Corrections ? Corrections->GetRecentCount() : 0, UNetDemoCorrectionCounter::WindowSeconds,
-			Corrections ? Corrections->GetRecentLargestJump() : 0.f) } } };
+		{ { FString::Printf(TEXT("%.0f ms round trip, %.0f%% packets lost"), PlayerState ? PlayerState->GetPingInMilliseconds() : 0.f, LossPercent) } } };
 	const float Edge = HudCanvas.Scaled(Margin);
 	HudCanvas.DrawRows(Rows, HudCanvas.MakeFont(SmallFont), { FVector2D(Edge, Edge), FVector2D::ZeroVector });
 }

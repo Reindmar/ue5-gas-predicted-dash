@@ -8,10 +8,10 @@
 class ACharacter;
 
 /**
- * Carries stopwatch marks between one client and the server.
+ * Carries what the measurements have to tell each other between one client and the server.
  * The server spawns one per player and makes that player's controller its owner: only then may the client call the
- * Server functions, and only that client receives the Client function. It keeps no data; both ends hand everything to
- * UNetDemoStopwatch. Nothing in the game refers to it.
+ * Server functions, and only that client receives the Client functions. It keeps no data; both ends hand everything
+ * to UNetDemoStopwatch and UNetDemoCorrectionHistory. Nothing in the game refers to it.
  */
 UCLASS(NotPlaceable)
 class ANetDemoMeasurementRelay : public AInfo
@@ -37,6 +37,13 @@ public:
 	/** Server -> owning client: a finished record to show. Reliable: every record reaches every screen. */
 	UFUNCTION(Client, Reliable)
 	void ClientShowRecord(const FNetDemoStopwatchRecord& Record);
+
+	/**
+	 * Server -> owning client: something has teleported your character after your move with this time stamp. Reliable: if it
+	 * comes after the correction it explains, that correction is explained later.
+	 */
+	UFUNCTION(Client, Reliable)
+	void ClientReportTeleport(float MoveTimeStamp);
 
 protected:
 	virtual void BeginPlay() override;
