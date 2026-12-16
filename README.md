@@ -76,8 +76,8 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
   | 1.3 s, longer than the dash | 0.5 s | 761 cm | one, 752-757 cm |
 
   The client names the start, so the server does not take its word for it. The start cannot lie before the last move that came
-  without the request, and the server makes up for no more time than it has heard nothing by its own clock. A modified client
-  gains no more than it would by staying silent for that long.
+  without the request, and the server makes up for no more time than it has heard nothing by its own clock,
+  plus 0.1 s because packets arrive unevenly. Beyond that 0.1 s a modified client gains only what silence would give it.
 
 - **A replay repeats the moves as they were made**, in both modes. After a correction the client replays its unanswered moves, and three
   details of the engine made that jump further than the mistake it corrected. They are worked around in the project's movement
