@@ -23,7 +23,10 @@ public:
 	virtual void DrawHUD() override;
 
 private:
-	void DrawNetwork(FNetDemoHudCanvas& HudCanvas) const;
+	/** Which of the two dashes is played, what that means, and how bad the network is. */
+	void DrawHeader(FNetDemoHudCanvas& HudCanvas) const;
+	FString DescribeNetwork() const;
+
 	void DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const;
 	void DrawOtherCharacters(FNetDemoHudCanvas& HudCanvas);
 	void DrawCrosshair();

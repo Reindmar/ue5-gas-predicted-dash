@@ -105,3 +105,37 @@ FVector2D FNetDemoHudCanvas::DrawRows(TConstArrayView<FNetDemoHudRow> Rows, cons
 	}
 	return Size;
 }
+
+FVector2D FNetDemoHudCanvas::DrawCaption(TConstArrayView<FNetDemoHudLine> Lines, const FPlacement& Placement, float Opacity)
+{
+	TArray<FVector2D> LineSizes;
+	FVector2D Size = FVector2D::ZeroVector;
+	for (const FNetDemoHudLine& Line : Lines)
+	{
+		FVector2D& LineSize = LineSizes.Add_GetRef(FVector2D::ZeroVector);
+		for (const FNetDemoHudSpan& Span : Line.Spans)
+		{
+			const FVector2D SpanSize = Measure(Span.Text, Line.Font);
+			LineSize = FVector2D(LineSize.X + SpanSize.X, FMath::Max(LineSize.Y, SpanSize.Y));
+		}
+		Size = FVector2D(FMath::Max(Size.X, LineSize.X), Size.Y + LineSize.Y);
+	}
+
+	const FVector2D Padding(Scaled(16.f), Scaled(6.f));
+	const FVector2D PlateSize = Size + Padding * 2.0;
+	const FVector2D TopLeft = Placement.Position - PlateSize * Placement.Pivot;
+	DrawPlate(TopLeft, PlateSize, NetDemoHudColors::Plate.CopyWithNewOpacity(NetDemoHudColors::Plate.A * Opacity));
+
+	double Y = TopLeft.Y + Padding.Y;
+	for (int32 Index = 0; Index < Lines.Num(); ++Index)
+	{
+		double X = TopLeft.X + (PlateSize.X - LineSizes[Index].X) * 0.5;
+		for (const FNetDemoHudSpan& Span : Lines[Index].Spans)
+		{
+			DrawText(Span.Text, FVector2D(X, Y), Lines[Index].Font, Span.Color.CopyWithNewOpacity(Span.Color.A * Opacity));
+			X += Measure(Span.Text, Lines[Index].Font).X;
+		}
+		Y += LineSizes[Index].Y;
+	}
+	return PlateSize;
+}

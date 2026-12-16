@@ -22,6 +22,20 @@ struct FNetDemoHudRow
 	FLinearColor Color = NetDemoHudColors::Text;
 };
 
+/** A piece of a line of text in its own color. */
+struct FNetDemoHudSpan
+{
+	FString Text;
+	FLinearColor Color = NetDemoHudColors::Text;
+};
+
+/** A line of a caption: the lines of one caption may differ in size. */
+struct FNetDemoHudLine
+{
+	TArray<FNetDemoHudSpan> Spans;
+	FSlateFontInfo Font;
+};
+
 /**
  * Draws text and plates on a HUD's canvas. All sizes are given for a screen 1080 lines high and follow the real height, so a
  * video looks the same in any window. Glyphs are made in the size they are shown in, never stretched.
@@ -55,6 +69,9 @@ public:
 
 	/** Draws rows one under another on a common plate and returns the size of the plate. */
 	FVector2D DrawRows(TConstArrayView<FNetDemoHudRow> Rows, const FSlateFontInfo& Font, const FPlacement& Placement);
+
+	/** Draws centred lines one under another on a common plate and returns the size of the plate. */
+	FVector2D DrawCaption(TConstArrayView<FNetDemoHudLine> Lines, const FPlacement& Placement, float Opacity = 1.f);
 
 private:
 	UCanvas& Canvas;

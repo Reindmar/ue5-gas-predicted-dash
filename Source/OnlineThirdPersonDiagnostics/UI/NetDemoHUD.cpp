@@ -16,6 +16,8 @@
 namespace
 {
 	/** Font sizes in points on a 1080-line screen. */
+	constexpr float HugeFont = 34.f;
+	constexpr float MediumFont = 14.f;
 	constexpr float SmallFont = 11.f;
 
 	/** The distance of everything from the edges of the screen. */
@@ -42,22 +44,46 @@ void ANetDemoHUD::DrawHUD()
 	DrawOtherCharacters(HudCanvas);
 	DrawCrosshair();
 
-	DrawNetwork(HudCanvas);
+	DrawHeader(HudCanvas);
 	DrawOwnCharacter(HudCanvas);
 }
 
-void ANetDemoHUD::DrawNetwork(FNetDemoHudCanvas& HudCanvas) const
+void ANetDemoHUD::DrawHeader(FNetDemoHudCanvas& HudCanvas) const
+{
+	const bool bAfter = NetDemoMode::IsAfter();
+	const FNetDemoHudSpan Mode = bAfter
+		? FNetDemoHudSpan{ TEXT("AFTER"), NetDemoHudColors::Good }
+		: FNetDemoHudSpan{ TEXT("BEFORE"), NetDemoHudColors::Bad };
+	const FNetDemoHudSpan Explanation{ bAfter
+		? TEXT("The dash request rides inside the movement packets")
+		: TEXT("Stock GAS: the dash request travels separately from movement") };
+	HudCanvas.DrawCaption({
+			{ { Mode }, HudCanvas.MakeFont(HugeFont, true) },
+			{ { Explanation }, HudCanvas.MakeFont(MediumFont) },
+			{ { { DescribeNetwork(), NetDemoHudColors::Dim } }, HudCanvas.MakeFont(MediumFont) } },
+		{ FVector2D(HudCanvas.GetWidth() * 0.5, HudCanvas.Scaled(Margin)), FVector2D(0.5, 0.0) });
+}
+
+FString ANetDemoHUD::DescribeNetwork() const
 {
 	const APlayerController* PlayerController = GetOwningPlayerController();
 	const APlayerState* PlayerState = PlayerController ? PlayerController->PlayerState : nullptr;
 	const UNetConnection* Connection = PlayerController ? PlayerController->GetNetConnection() : nullptr;
+	if (!PlayerState || !Connection)
+	{
+		return TEXT("Network: no connection");
+	}
 
-	const float LossPercent = Connection ? Connection->GetInLossPercentage().GetAvgLossPercentage() * 100.f : 0.f;
-	const FNetDemoHudRow Rows[] = {
-		{ { NetDemoMode::IsAfter() ? TEXT("AFTER") : TEXT("BEFORE") } },
-		{ { FString::Printf(TEXT("%.0f ms round trip, %.0f%% packets lost"), PlayerState ? PlayerState->GetPingInMilliseconds() : 0.f, LossPercent) } } };
-	const float Edge = HudCanvas.Scaled(Margin);
-	HudCanvas.DrawRows(Rows, HudCanvas.MakeFont(SmallFont), { FVector2D(Edge, Edge), FVector2D::ZeroVector });
+	// The measured share swings by several percent, so the emulated one is shown when there is one.
+	float LossPercent = Connection->GetInLossPercentage().GetAvgLossPercentage() * 100.f;
+#if DO_ENABLE_NET_TEST
+	if (Connection->PacketSimulationSettings.PktIncomingLoss > 0)
+	{
+		LossPercent = Connection->PacketSimulationSettings.PktIncomingLoss;
+	}
+#endif
+	const float RoundTrip = FMath::GridSnap(PlayerState->GetPingInMilliseconds(), 10.f);
+	return FString::Printf(TEXT("Network: \u2248%.0f ms round trip \u00B7 %.0f%% packets lost"), RoundTrip, LossPercent);
 }
 
 void ANetDemoHUD::DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const
