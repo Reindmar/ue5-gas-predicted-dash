@@ -38,8 +38,10 @@ bool UNetDemoAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackDa
 		return false;
 	}
 
-	const bool bIsDamage = Data.EvaluatedData.Attribute == GetDamageAttribute();
-	return !(bIsDamage && Data.Target.HasMatchingGameplayTag(NetDemoTags::State_Dead));
+	// Nothing changes the health of the dead: a heal over time may still be running on the body.
+	const FGameplayAttribute& Attribute = Data.EvaluatedData.Attribute;
+	const bool bChangesHealth = Attribute == GetDamageAttribute() || Attribute == GetHealingAttribute();
+	return !(bChangesHealth && Data.Target.HasMatchingGameplayTag(NetDemoTags::State_Dead));
 }
 
 void UNetDemoAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
