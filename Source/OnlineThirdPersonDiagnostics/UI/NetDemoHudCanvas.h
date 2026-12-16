@@ -8,11 +8,11 @@ class UFont;
 /** The HUD's colors: red is bad, green is good, the rest is text. */
 namespace NetDemoHudColors
 {
-	inline const FLinearColor Good(0.2f, 0.9f, 0.3f);
-	inline const FLinearColor Bad(1.f, 0.2f, 0.15f);
+	inline const FLinearColor Good(0.04f, 0.7f, 0.1f);
+	inline const FLinearColor Bad(1.f, 0.05f, 0.03f);
 	inline const FLinearColor Text = FLinearColor::White;
-	inline const FLinearColor Dim(0.6f, 0.6f, 0.6f);
-	inline const FLinearColor Plate(0.f, 0.f, 0.f, 0.6f);
+	inline const FLinearColor Dim(0.45f, 0.45f, 0.45f);
+	inline const FLinearColor Plate(0.f, 0.f, 0.f, 0.7f);
 }
 
 /** One line of a block of text: one cell, or several that line up with the cells of the other lines. */

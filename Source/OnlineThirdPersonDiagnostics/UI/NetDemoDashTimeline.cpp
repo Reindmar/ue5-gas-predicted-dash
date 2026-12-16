@@ -9,8 +9,8 @@ namespace
 {
 	constexpr int32 MaxDashes = 3;
 
-	/** The time a track covers: a dash of one second that begins up to a second late. */
-	constexpr double TrackSeconds = 2.0;
+	/** The time a track covers: a dash of one second that begins up to 0.8 s late. */
+	constexpr double TrackSeconds = 1.8;
 
 	constexpr float FontSize = 11.f;
 
@@ -48,7 +48,7 @@ namespace
 		HudCanvas.DrawText(Text, FVector2D(Layout.TrackLeft + Layout.TrackWidth + HudCanvas.Scaled(8.f), Y), Layout.Font, NetDemoHudColors::Text);
 	}
 
-	/** Marks across the track of this player and, on the line below it, how far each correction moved the character. */
+	/** Marks across the track of this player and, on the line above it, how far each correction moved the character. */
 	void DrawCorrections(FNetDemoHudCanvas& HudCanvas, const FLayout& Layout, double Y, const FNetDemoDash& Dash,
 		const TArray<FNetDemoCorrection>& Corrections)
 	{
@@ -62,7 +62,7 @@ namespace
 			if (X >= LabelEnd)
 			{
 				const FString Label = FString::Printf(TEXT("%.0f cm"), FMath::Max(1.f, Correction.JumpDistance));
-				HudCanvas.DrawText(Label, FVector2D(X, Y + Layout.LineHeight), Layout.Font, NetDemoHudColors::Bad);
+				HudCanvas.DrawText(Label, FVector2D(X, Y - Layout.LineHeight), Layout.Font, NetDemoHudColors::Bad);
 				LabelEnd = X + HudCanvas.Measure(Label, Layout.Font).X + HudCanvas.Scaled(6.f);
 			}
 		}
@@ -81,8 +81,8 @@ void NetDemoDashTimeline::Draw(FNetDemoHudCanvas& HudCanvas, const UWorld& World
 		return;
 	}
 
-	// A title, three tracks and the line of centimetres for each dash, and one line of small print.
-	constexpr int32 LinesPerDash = 5;
+	// The mode with the centimetres beside it, three tracks and half a line of space for each dash; a title and small print.
+	constexpr double LinesPerDash = 4.5;
 	FLayout Layout;
 	Layout.Font = HudCanvas.MakeFont(FontSize);
 	Layout.LineHeight = HudCanvas.Measure(TEXT("X"), Layout.Font).Y;
@@ -91,19 +91,20 @@ void NetDemoDashTimeline::Draw(FNetDemoHudCanvas& HudCanvas, const UWorld& World
 	const double DelaysWidth = HudCanvas.Measure(TEXT("  +1000 ms"), Layout.Font).X;
 	Layout.TrackWidth = HudCanvas.Scaled(230.f);
 	const FVector2D Size(NamesWidth + Layout.TrackWidth + DelaysWidth + Padding * 2.0,
-		Layout.LineHeight * (NumShown * LinesPerDash + 1) + Padding * 2.0);
+		Layout.LineHeight * (NumShown * LinesPerDash + 2.0) + Padding * 2.0);
 	const FVector2D TopLeft = Placement.Position - Size * Placement.Pivot;
 	Layout.TrackLeft = TopLeft.X + Padding + NamesWidth;
 	HudCanvas.DrawPlate(TopLeft, Size);
 
 	const double Left = TopLeft.X + Padding;
 	double Y = TopLeft.Y + Padding;
+	HudCanvas.DrawText(TEXT("Last dashes: who saw them when, after the key press"), FVector2D(Left, Y), Layout.Font, NetDemoHudColors::Dim);
+	Y += Layout.LineHeight;
 	for (int32 Index = 0; Index < NumShown; ++Index)
 	{
 		const FNetDemoDash& Dash = Dashes.Last(Index);
 		HudCanvas.DrawText(Dash.bAfter ? TEXT("AFTER") : TEXT("BEFORE"), FVector2D(Left, Y), HudCanvas.MakeFont(FontSize, true),
 			Dash.bAfter ? NetDemoHudColors::Good : NetDemoHudColors::Bad);
-		HudCanvas.DrawText(TEXT("dash starts after the key press"), FVector2D(Layout.TrackLeft, Y), Layout.Font, NetDemoHudColors::Dim);
 		Y += Layout.LineHeight;
 
 		const FNetDemoStopwatchRecord* Record = Stopwatch.FindRecord(PlayerId, Dash.PressSeconds);
@@ -124,13 +125,13 @@ void NetDemoDashTimeline::Draw(FNetDemoHudCanvas& HudCanvas, const UWorld& World
 				HudCanvas.DrawText(TEXT("measuring…"), FVector2D(Layout.TrackLeft + Padding, Y), Layout.Font, NetDemoHudColors::Text);
 			}
 
-			const bool bMine = &Track == &Tracks[0];
-			if (bMine && Record)
+			if (Record && &Track == &Tracks[0])
 			{
 				DrawCorrections(HudCanvas, Layout, Y, Dash, History.FindCorrections(Dash));
 			}
-			Y += Layout.LineHeight * (bMine ? 2.0 : 1.0);
+			Y += Layout.LineHeight;
 		}
+		Y += Layout.LineHeight * 0.5;
 	}
 	HudCanvas.DrawText(TEXT("one PC, shared clock"), FVector2D(Left, Y), Layout.Font, NetDemoHudColors::Dim);
 }
