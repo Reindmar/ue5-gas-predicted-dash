@@ -9,6 +9,7 @@ bad-network scenario instead: the first client gets lag and packet loss, and the
 "RunPieTest.bat runbursts" is the burst series with dashes made while running.
 "RunPieTest.bat refusal" makes the server refuse dashes and measures how far the client got and how soon it was back.
 "RunPieTest.bat replay" makes the server correct moves that need no correction and checks that the client's replay stays put.
+"RunPieTest.bat outage after" cuts the connection at the key press and checks how the server catches up.
 "RunPieTest.bat jumps" and "RunPieTest.bat jumpbursts" measure jumps the way "series" and "bursts" measure dashes.
 A second word "after", as in "RunPieTest.bat series after", plays the scenario with netdemo.Mode 1: the dash's activation
 request also travels inside the character moves. Without it the dash is the stock one (netdemo.Mode 0).
@@ -1013,7 +1014,7 @@ def movement_series(report, name, count, key, movement, running=False):
             replay_excess=max((correction["jump"] - correction["error"] for correction in seen), default=0.0),
             started=bool(records),
             timed=movement != "RootMotion" or window[0] > 0.0,
-            # The server logs a line when moves before the dash were lost and it had to find the start inside a longer step.
+            # The server logs a line when moves around the start were lost and it had to cut its step there or catch up.
             step_cut=len(measurement_lines("Activation")) > step_cuts_before,
             owner=stopwatch_mark(records[-1], "owner") if records else None,
             server=stopwatch_mark(records[-1], "server") if records else None,
@@ -1040,7 +1041,7 @@ def report_series(report, name, rows):
     moved = [row for row in rows if row["server"] is not None]
     report.info("%s series: %d presses, %d started on the pressing client, %d moved by the server (%d%%)"
                 % (name, count, len(started), len(moved), round(100.0 * len(moved) / count)))
-    report.info("%s series: presses where moves before the start were lost for good and the server cut its step: %d"
+    report.info("%s series: presses where moves around the start were lost for good and the server cut its step or caught up: %d"
                 % (name, len([row for row in rows if row["step_cut"]])))
     report.info("%s series: server start after the key press: %s" % (name, describe([row["server"] for row in moved], "ms")))
     report.info("%s series: other client start after the key press: %s"
@@ -1224,6 +1225,74 @@ def scenario_replay(report):
                  "largest jumps: %s cm" % [round(row["largest_jump"]) for row in rows])
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# Outage: the connection is lost at the key press and comes back during the dash or after it. The server then makes up for
+# a limited part of the way at once and goes on together with the client ("after" mode).
+# ----------------------------------------------------------------------------------------------------------------------
+
+DASHES_PER_OUTAGE = 4
+# (how long nothing gets through, how much of the way the server may make up for), seconds
+OUTAGES = [(0.3, 0.5), (0.7, 0.5), (1.3, 0.5), (1.3, 1.0)]
+
+
+def outage_dash(report, outage, limit):
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
+                          25.0, "stamina to refill and the cooldown to end")
+    corrections_before = len(corrections())
+    lines_before = len(measurement_lines("Activation"))
+    yield from let_frames_settle()
+    yield from face_lane(first)
+    unreal.SystemLibrary.execute_console_command(first, "net pktlossburst=%d" % (outage * 1000.0))
+    start = on_server.get_actor_location().x
+    press(first, "Q")
+    pressed_at = time.monotonic()
+    steps = []
+    trace = []
+    last = mine.get_actor_location().x
+    while time.monotonic() - pressed_at < outage + 2.5:
+        if time.monotonic() - pressed_at > 0.1:
+            release(first, "Q")
+        yield
+        now = mine.get_actor_location().x
+        # A frame of the dash is about 15 cm; anything that far back or that much longer is a step the player sees.
+        if now - last < -5.0 or now - last > 60.0:
+            steps.append(round(now - last))
+        last = now
+        if len(trace) <= (time.monotonic() - pressed_at) / 0.1:
+            trace.append("%.0f/%.0f" % (now - start, on_server.get_actor_location().x - start))
+    seen = [correction for correction in corrections()[corrections_before:] if correction["jump"] > 0.5]
+    return dict(way=on_server.get_actor_location().x - start, end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
+                moving=len(seen), largest=max((correction["jump"] for correction in seen), default=0.0), steps=steps, trace=trace,
+                lines=measurement_lines("Activation")[lines_before:],
+                cost=attribute_value(on_server, "Stamina"))
+
+
+def scenario_outage(report):
+    yield from start_play(report)
+    set_bad_network(client_worlds()[0], BAD_LAG_MILLISECONDS, 0)
+    yield from wait_seconds(4.0)
+    for outage, limit in OUTAGES:
+        name = "outage %.1f s, limit %.1f s" % (outage, limit)
+        unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime %.2f" % limit)
+        rows = []
+        for _ in range(DASHES_PER_OUTAGE):
+            rows.append((yield from outage_dash(report, outage, limit)))
+        # The way the client loses is what lies between the limit and the moment the connection came back.
+        expected = DASH_DISTANCE * (1.0 - max(0.0, min(outage, DASH_SECONDS) - limit) / DASH_SECONDS)
+        for row in rows:
+            report.info("%s: way on the server %.0f cm, corrections that moved the character %d, largest %.0f cm, steps %s; %s"
+                        % (name, row["way"], row["moving"], row["largest"], row["steps"], " | ".join(row["lines"])))
+        report.info("%s: first dash, client/server cm every 0.1 s: %s" % (name, " ".join(rows[0]["trace"])))
+        report.check("%s: at most one correction moves the character" % name, all(row["moving"] <= 1 for row in rows))
+        report.check("%s: the player sees at most one step" % name, all(len(row["steps"]) <= 1 for row in rows))
+        report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < 5.0 for row in rows))
+        report.check("%s: the way that counts is right" % name, all(abs(row["way"] - expected) < 170.0 for row in rows),
+                     "expected about %.0f cm" % expected)
+    unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime -1")
+
+
 SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series, "bursts": scenario_bursts, "runbursts": scenario_run_bursts,
-             "refusal": scenario_refusal, "replay": scenario_replay, "jumps": scenario_jumps, "jumpbursts": scenario_jump_bursts}
+             "refusal": scenario_refusal, "replay": scenario_replay, "outage": scenario_outage, "jumps": scenario_jumps, "jumpbursts": scenario_jump_bursts}
 run(SCENARIOS[sys.argv[1] if len(sys.argv) > 1 else "all"])
