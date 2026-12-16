@@ -37,7 +37,6 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void NotifyControllerChanged() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
-	virtual bool CanJumpInternal_Implementation() const override;
 
 private:
 	void Input_Move(const FInputActionValue& Value);

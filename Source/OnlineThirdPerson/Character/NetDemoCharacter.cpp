@@ -129,13 +129,6 @@ void ANetDemoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	}
 }
 
-bool ANetDemoCharacter::CanJumpInternal_Implementation() const
-{
-	// Jumping travels to the server as a move flag, so this check must give the same answer on both sides.
-	const UNetDemoCharacterMovementComponent* Movement = CastChecked<UNetDemoCharacterMovementComponent>(GetCharacterMovement());
-	return Super::CanJumpInternal_Implementation() && !Movement->IsMovementBlocked();
-}
-
 void ANetDemoCharacter::Input_Move(const FInputActionValue& Value)
 {
 	if (!GetController())

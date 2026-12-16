@@ -84,18 +84,8 @@ public:
 	/** Owning client only: the request that still travels in moves; invalid when the server has answered it. */
 	const FNetDemoMoveAbilityRequest& GetUnansweredAbilityRequest() const { return UnansweredAbilityRequest; }
 
-	/**
-	 * True while the sprint request of the current move is granted by this machine's tags.
-	 * For one move the request is the same on client and server; the tags are not. They reach the client by replication,
-	 * so after the server forbids sprinting (exhaustion, stun) the client predicts the old speed for about one round
-	 * trip and is then corrected.
-	 */
-	bool IsSprinting() const;
-
-	/** True while the ability system has one of MovementBlockedTags. */
-	bool IsMovementBlocked() const;
-
 	virtual float GetMaxSpeed() const override;
+	virtual bool CanAttemptJump() const override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 
 	/**
@@ -160,6 +150,17 @@ protected:
 private:
 	// Reads bWantsToSprint and UnansweredAbilityRequest, which a new move takes along.
 	friend class FNetDemoSavedMove;
+
+	/**
+	 * True while the sprint request of the current move is granted by this machine's tags.
+	 * For one move the request is the same on client and server; the tags are not. They reach the client by replication,
+	 * so after the server forbids sprinting (exhaustion, stun) the client predicts the old speed for about one round
+	 * trip and is then corrected.
+	 */
+	bool IsSprinting() const;
+
+	/** True while the ability system has one of MovementBlockedTags. */
+	bool IsMovementBlocked() const;
 
 	/** Owning client: whether the packet about to be sent should repeat recent moves. */
 	bool ShouldRepeatMoves();

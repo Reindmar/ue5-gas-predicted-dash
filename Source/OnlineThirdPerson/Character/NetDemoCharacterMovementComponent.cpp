@@ -107,6 +107,12 @@ float UNetDemoCharacterMovementComponent::GetMaxSpeed() const
 	return IsSprinting() ? MoveSpeed * SprintSpeedMultiplier : MoveSpeed;
 }
 
+bool UNetDemoCharacterMovementComponent::CanAttemptJump() const
+{
+	// Jumping travels to the server as a move flag, so this check must give the same answer on both sides.
+	return Super::CanAttemptJump() && !IsMovementBlocked();
+}
+
 void UNetDemoCharacterMovementComponent::PublishSprintTag()
 {
 	// Horizontal speed only: standing still or jumping on the spot with the key held is not sprinting.
