@@ -67,17 +67,14 @@ public:
 	FOnAbilityRequestReceived OnAbilityRequestReceived;
 
 	/**
-	 * Owning client only: says whether the player wants to sprint.
-	 * Reaches the server as a bit in each ServerMovePacked (unreliable). A lost move does not lose the request, because
-	 * every following move repeats the bit, and no separate RPC can arrive earlier or later than the move it belongs to.
+	 * Owning client: says whether the player wants to sprint. Travels as a bit in every move (ServerMovePacked, unreliable): a
+	 * lost packet does not lose it, and it cannot arrive earlier or later than the move it belongs to, as an RPC could.
 	 */
 	void SetSprintInput(bool bNewWantsToSprint);
 
 	/**
-	 * Owning client only: puts an ability activation request into the moves this client makes from now on, starting with
-	 * the first move the started ability can affect. Called by the ability system right after it started the ability locally.
-	 * Reaches the server inside ServerMovePacked (unreliable). Every new move repeats the request until the server
-	 * answers a move that carried it, so a lost packet delays the request only until the next one, about a frame.
+	 * Owning client, called by the ability system right after it has started an ability: attaches the request to every new move
+	 * until the server answers one that carried it. A lost packet (ServerMovePacked, unreliable) delays it by about a frame.
 	 */
 	void SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request);
 
@@ -101,17 +98,14 @@ protected:
 	using Super::ServerMoveHandleClientError;
 
 	/**
-	 * Owning client: called by the engine to send a move (ServerMovePacked, unreliable). During a dash, and until the server
-	 * has answered its last move, the packet also repeats the last few moves, so the next packet that arrives brings the lost
-	 * ones as well. Losing more moves in a row than a packet repeats (8) still makes the server cover the gap with one long
-	 * step, as it does in plain walking.
+	 * Owning client, called by the engine to send a move (unreliable). During a dash, and until the server has answered its
+	 * last move, the packet also repeats the last MaxRepeatedMoves moves, so the next one to arrive brings the lost ones too.
 	 */
 	virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove, const FSavedMove_Character* OldMove) override;
 
 	/**
-	 * Owning client: the server's answer to a move, an acknowledgement or a correction (unreliable). Stops the repeating of
-	 * the request once the answered move is one that carried it. If the answer is lost, the request keeps travelling until a
-	 * later answer arrives.
+	 * Owning client: the server's answer to a move, an acknowledgement or a correction (unreliable). Detaches the request once a
+	 * move that carried it is answered; if this answer is lost, a later one does it.
 	 */
 	virtual void ClientHandleMoveResponse(const FCharacterMoveResponseDataContainer& MoveResponse) override;
 
@@ -152,10 +146,9 @@ private:
 	friend class FNetDemoSavedMove;
 
 	/**
-	 * True while the sprint request of the current move is granted by this machine's tags.
-	 * For one move the request is the same on client and server; the tags are not. They reach the client by replication,
-	 * so after the server forbids sprinting (exhaustion, stun) the client predicts the old speed for about one round
-	 * trip and is then corrected.
+	 * True while the sprint request of the current move is granted by this machine's tags. Tags reach the client by
+	 * replication, so after the server forbids sprinting (exhaustion, stun) the client predicts the old speed for about one
+	 * round trip and is then corrected.
 	 */
 	bool IsSprinting() const;
 
