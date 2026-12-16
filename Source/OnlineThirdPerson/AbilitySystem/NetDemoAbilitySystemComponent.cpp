@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/NetDemoGameplayAbility.h"
 #include "Movement/NetDemoCharacterMovementComponent.h"
+#include "NetDemoGameplayTags.h"
 #include "NetDemoMode.h"
 
 namespace
@@ -106,16 +107,21 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 		&& !IsOwnerActorAuthoritative()
 		&& NetDemoMode::IsAfter()
 		&& Ability.ShouldSendActivationInMoves();
-	// While this is set, CallRemoteFunction below holds back the activation RPC that the engine is about to send.
-	const TGuardValue<bool> ActivationGuard(bActivationTravelsInMoves, bSendInMoves);
 
 	// Activating "from an event" is the stock way to send data along: the engine then uses
 	// ServerTryActivateAbilityWithEventData, and the payload reaches ActivateAbility on both sides.
-	const bool bActivated = TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &Payload, *this);
+	// That RPC is sent in any case, so it carries a note when the server has to wait for the move. Holding it back on the
+	// client would look like a leak to GAS, which expects every prediction key to leave by RPC (FScopedPredictionWindow).
+	FGameplayEventData PayloadToSend = Payload;
+	if (bSendInMoves)
+	{
+		PayloadToSend.InstigatorTags.AddTag(NetDemoTags::Request_InMoves);
+	}
+	const bool bActivated = TriggerAbilityFromGameplayEvent(Spec.Handle, AbilityActorInfo.Get(), InputTag, &PayloadToSend, *this);
 	if (bActivated && bSendInMoves)
 	{
-		// Moves carry one request at a time. One that is replaced before it was answered never reaches the server, so it counts
-		// as refused; otherwise its predicted cost would stay on this client for good.
+		// Moves carry one request at a time, and nobody answers one that is replaced. It counts as refused here; otherwise its
+		// predicted cost would stay on this client for good. If the server did serve it, replication brings the cost back.
 		const FNetDemoMoveAbilityRequest& Unanswered = Movement->GetUnansweredAbilityRequest();
 		if (Unanswered.IsValid())
 		{
@@ -129,23 +135,6 @@ bool UNetDemoAbilitySystemComponent::ActivateWithPayload(const FGameplayAbilityS
 		Movement->SendAbilityRequestInMoves(Request);
 	}
 	return bActivated;
-}
-
-bool UNetDemoAbilitySystemComponent::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms,
-	FFrame* Stack)
-{
-	// GAS sends this RPC straight from the activation and has no switch for it. It would reach the server ahead of the moves in
-	// the same packet and, not knowing when the ability started, start a dash at the last move the server has: too early if
-	// moves were lost since.
-	static const FName ActivationRpc = GET_FUNCTION_NAME_CHECKED(UNetDemoAbilitySystemComponent, ServerTryActivateAbilityWithEventData);
-	if (bActivationTravelsInMoves && Function->GetFName() == ActivationRpc)
-	{
-		// Only this one: an ability that the activation starts in its turn asks the server for itself.
-		bActivationTravelsInMoves = false;
-		return true;
-	}
-
-	return Super::CallRemoteFunction(Function, Parameters, OutParms, Stack);
 }
 
 void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDemoMoveAbilityRequest& Request)
@@ -162,6 +151,19 @@ void UNetDemoAbilitySystemComponent::ServeActivationRequestFromMove(const FNetDe
 	FGameplayEventData Payload;
 	Payload.EventMagnitude = Request.EventMagnitude;
 	InternalServerTryActivateAbility(Request.AbilityHandle, true, Request.PredictionKey, &Payload);
+}
+
+void UNetDemoAbilitySystemComponent::InternalServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityToActivate,
+	bool InputPressed, const FPredictionKey& PredictionKey, const FGameplayEventData* TriggerEventData)
+{
+	// The RPC arrives ahead of the moves in its packet and cannot say when the ability started. Serving it would start a dash
+	// at the last move the server has: too early if moves were lost since. The move with the same request is right behind.
+	if (TriggerEventData && TriggerEventData->InstigatorTags.HasTagExact(NetDemoTags::Request_InMoves))
+	{
+		return;
+	}
+
+	Super::InternalServerTryActivateAbility(AbilityToActivate, InputPressed, PredictionKey, TriggerEventData);
 }
 
 UNetDemoCharacterMovementComponent* UNetDemoAbilitySystemComponent::GetMovement() const

@@ -47,8 +47,8 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
 
 - **The request rides in the moves.** Every move from the first one of the dash carries the ability, the prediction key, the
   direction and the client's time of the start, until the server answers such a move. The server serves the first copy through
-  the same entry point as the RPC, so all GAS checks apply. The RPC itself is held back on the client: it would arrive first
-  and could not say when the dash started.
+  the same entry point as the RPC, so all GAS checks apply. GAS still sends its RPC, marked so that the server ignores it: it
+  arrives first and cannot say when the dash started.
 - **The server starts the dash when the client did.** If moves before the dash were lost, the server cuts its long step at the
   client's start time: ordinary movement before it, the dash after it. Within the engine's step of 0.22 s a wrong time gains
   the client nothing, because the two parts cover the same time as the uncut step; for longer gaps see the limit below.
