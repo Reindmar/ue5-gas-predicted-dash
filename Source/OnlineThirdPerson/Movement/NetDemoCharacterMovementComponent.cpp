@@ -144,10 +144,18 @@ UAbilitySystemComponent* UNetDemoCharacterMovementComponent::GetAbilitySystem() 
 
 void UNetDemoCharacterMovementComponent::SendAbilityRequestInMoves(const FNetDemoMoveAbilityRequest& Request)
 {
+	// Moves made before now may still be repeated. They must not ask for a request that this one replaces, or the server would
+	// start a dash of seconds ago and refuse the one the player has just made.
+	FNetworkPredictionData_Client_Character& ClientData = *GetPredictionData_Client_Character();
+	for (const FSavedMovePtr& Move : ClientData.SavedMoves)
+	{
+		static_cast<FNetDemoSavedMove*>(Move.Get())->AbilityRequest = FNetDemoMoveAbilityRequest();
+	}
+
 	UnansweredAbilityRequest = Request;
 
 	// The moment the engine also gives to a Root Motion Source that starts now: the end of the last move made.
-	UnansweredAbilityRequest.StartTimeStamp = GetPredictionData_Client_Character()->CurrentTimeStamp;
+	UnansweredAbilityRequest.StartTimeStamp = ClientData.CurrentTimeStamp;
 	RepeatMovesUntilSeconds = GetWorld()->GetTimeSeconds() + MaxRepeatSecondsAfterDash;
 }
 
