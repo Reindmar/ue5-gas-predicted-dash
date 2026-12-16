@@ -27,6 +27,9 @@ private:
 	void DrawHeader(FNetDemoHudCanvas& HudCanvas) const;
 	FString DescribeNetwork() const;
 
+	/** The corrections of the last moment, newest first, in one place of the screen. */
+	void DrawCorrections(FNetDemoHudCanvas& HudCanvas) const;
+
 	void DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const;
 	void DrawOtherCharacters(FNetDemoHudCanvas& HudCanvas);
 	void DrawCrosshair();

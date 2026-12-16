@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "Measurement/NetDemoCorrectionHistory.h"
 #include "NetDemoMode.h"
 #include "UI/NetDemoHudCanvas.h"
 #include "UI/NetDemoStatePanel.h"
@@ -17,6 +18,7 @@ namespace
 {
 	/** Font sizes in points on a 1080-line screen. */
 	constexpr float HugeFont = 34.f;
+	constexpr float LargeFont = 20.f;
 	constexpr float MediumFont = 14.f;
 	constexpr float SmallFont = 11.f;
 
@@ -45,6 +47,7 @@ void ANetDemoHUD::DrawHUD()
 	DrawCrosshair();
 
 	DrawHeader(HudCanvas);
+	DrawCorrections(HudCanvas);
 	DrawOwnCharacter(HudCanvas);
 }
 
@@ -84,6 +87,37 @@ FString ANetDemoHUD::DescribeNetwork() const
 #endif
 	const float RoundTrip = FMath::GridSnap(PlayerState->GetPingInMilliseconds(), 10.f);
 	return FString::Printf(TEXT("Network: \u2248%.0f ms round trip \u00B7 %.0f%% packets lost"), RoundTrip, LossPercent);
+}
+
+void ANetDemoHUD::DrawCorrections(FNetDemoHudCanvas& HudCanvas) const
+{
+	constexpr double ShownSeconds = 1.5;
+	constexpr int32 MaxShown = 6;
+
+	const double Now = FPlatformTime::Seconds();
+	const FSlateFontInfo Font = HudCanvas.MakeFont(LargeFont, true);
+	FVector2D Position(HudCanvas.Scaled(Margin), HudCanvas.GetHeight() * 0.35);
+	int32 NumShown = 0;
+
+	const TArray<FNetDemoCorrection>& Corrections = GetWorld()->GetSubsystem<UNetDemoCorrectionHistory>()->GetCorrections();
+	for (int32 Index = Corrections.Num() - 1; Index >= 0 && NumShown < MaxShown; --Index)
+	{
+		const double SecondsLeft = Corrections[Index].ArrivalSeconds + ShownSeconds - Now;
+		if (SecondsLeft <= 0.0)
+		{
+			break;
+		}
+		if (Corrections[Index].bCausedByTeleport)
+		{
+			continue;
+		}
+
+		const FNetDemoHudSpan Text{ FString::Printf(TEXT("SERVER CORRECTION  %.0f cm"),
+			FMath::Max(1.f, Corrections[Index].JumpDistance)), NetDemoHudColors::Bad };
+		Position.Y += HudCanvas.DrawCaption({ { { Text }, Font } }, { Position, FVector2D::ZeroVector }, SecondsLeft / ShownSeconds).Y;
+		Position.Y += HudCanvas.Scaled(4.f);
+		++NumShown;
+	}
 }
 
 void ANetDemoHUD::DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const
