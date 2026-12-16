@@ -6,7 +6,7 @@ and its moves travel, so the server makes the same dash as the client and has no
 
 One server, two clients, 150 ms of lag and 10% of packets lost each way:
 
-| Before: stock GAS (`netdemo.Mode 0`) | After (`netdemo.Mode 1`) |
+| Before: stock GAS delivery (`netdemo.Mode 0`) | After: the request travels in the moves (`netdemo.Mode 1`) |
 |---|---|
 | ![Before](Media/before.gif) | ![After](Media/after.gif) |
 
@@ -28,7 +28,7 @@ Dashing while running, under the 50 ms bursts: in 3 and 6 dashes of 50 a correct
 Starting and stopping to run is still corrected under loss, in both modes: that is stock movement, which this project leaves
 alone.
 
-"Before" is the stock GAS dash, but it already runs with the replay fixes described below. Without them its jumps are longer.
+"Before" is the stock GAS delivery of the dash, but it already runs with the replay fixes described below. Without them its jumps are longer.
 
 ## Why the stock dash is corrected
 
@@ -52,9 +52,22 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
 - **The server starts the dash when the client did.** If moves before the dash were lost, the server cuts its long step at the
   client's start time: ordinary movement before it, the dash after it. The client cannot gain distance by naming a wrong
   time, because the two parts cover the same time as the uncut step.
-- **Moves are repeated while the dash lasts** and 0.3 s after it. Each packet brings the last eight moves again, and the server
-  simulates those it is missing. This is input redundancy, limited to the moments that need it.
+- **Moves are repeated while the dash lasts**, until the server has answered its last move, for at most a second after it. Each
+  packet brings the last eight moves again, and the server simulates those it is missing. This is input redundancy, limited to
+  the moments that need it.
   A packet of moves then takes 121 bytes on average and 212 at most, instead of 16 for a character that mostly stands.
+- **A late dash is caught up with, up to a limit.** When the connection is gone for longer, the server starts the dash with the
+  client's clock, so both end together, and makes up for at most 0.5 s of its way at once (`MaxAbilityCatchUpTime`). The rest
+  of the way is lost: the player with the bad connection pays for it, and the others do not see a character fly across the
+  map. The start cannot be named earlier than the last move that came without the request.
+
+  | Nothing gets through, from the key press on | Way that counts, of 1500 cm | Corrections that move the character |
+  |---|---|---|
+  | 0.3 s | all of it | none |
+  | 0.7 s | 1353-1359 cm | one, 162-171 cm |
+  | 1.3 s, longer than the dash | 760 cm | one, 752-757 cm |
+  | 1.3 s with the limit raised to 1.0 s | all of it | one, 4-14 cm |
+
 - **A replay repeats the moves as they were made**, in both modes. After a correction the client replays its unanswered moves, and three
   details of the engine made that jump further than the mistake it corrected. They are worked around in the project's movement
   component; the engine is not modified:
@@ -67,18 +80,29 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
   Test: the server is forced to send corrections as often as the engine allows, about 20 a second, although nothing is wrong.
   The character used to jump by 250-300 cm; now by 0.
 
-Where to look in the code:
+## Code tour
 
-| File | What is there |
-|---|---|
-| [`NetDemoCharacterMovementComponent.cpp`](Source/OnlineThirdPerson/Character/NetDemoCharacterMovementComponent.cpp) | request and repeated moves in the packet, the cut at the start time, the replay fixes |
-| [`NetDemoAbilitySystemComponent.cpp`](Source/OnlineThirdPerson/AbilitySystem/NetDemoAbilitySystemComponent.cpp) | from a key press to an activation on both sides |
-| [`NetDemoAbility_Dash.cpp`](Source/OnlineThirdPerson/AbilitySystem/Abilities/NetDemoAbility_Dash.cpp) | the dash: a predicted ability with a stock root motion task, the same in both modes |
+In reading order; each header explains its part before the code.
+
+1. [`NetDemoAbility_Dash`](Source/OnlineThirdPerson/AbilitySystem/Abilities/NetDemoAbility_Dash.cpp): the dash itself, a predicted
+   ability with a stock root motion task. It is the same in both modes.
+2. [`NetDemoAbilitySystemComponent`](Source/OnlineThirdPerson/AbilitySystem/NetDemoAbilitySystemComponent.cpp): from a key press to
+   an activation. `ActivateWithPayload` sends the request, `ServeActivationRequestFromMove` receives it.
+3. [`NetDemoCharacterMovementComponent`](Source/OnlineThirdPerson/Character/NetDemoCharacterMovementComponent.h): the whole story
+   of a dash over a bad network, listed at the top of the header. In the `.cpp`, `ServerMove_PerformMovement` and
+   `CatchUpWithClient` are the heart of it.
+4. [`NetDemoCharacterMoves`](Source/OnlineThirdPerson/Character/NetDemoCharacterMoves.h): what a move and a packet look like, and
+   how moves are repeated.
+5. [`NetDemoCorrections`](Source/OnlineThirdPerson/Character/NetDemoCorrections.h): three work-arounds for the engine, each with
+   the reason and the engine's lines.
+6. [`NetDemoGameplayAbility`](Source/OnlineThirdPerson/AbilitySystem/NetDemoGameplayAbility.cpp): shared effects with numbers
+   given by the ability, the cooldown included.
 
 ## Architecture
 
-One module, dependencies in one direction: tags ← attributes ← movement ← abilities ← character. Measurements and the HUD
-only listen to events; nothing knows about them.
+Two modules. `OnlineThirdPerson` is the game; inside it dependencies go one way: tags ← attributes ← movement ← abilities ←
+character. `OnlineThirdPersonDiagnostics` is the measuring stand: stopwatch, correction counter and HUD. It depends on the game
+and listens to its events; the game's code does not know it exists, only the game mode asset names the HUD class.
 
 Abilities differ in how their activation travels, and each takes the cheapest way that works for it:
 
@@ -112,6 +136,7 @@ the corrected move was made between the key press and 0.3 s after the end of the
 | `RunPieTest.bat bursts after` | 50 dashes, no packets for 50 ms out of every 500 ms |
 | `RunPieTest.bat runbursts after` | the same bursts, dashing while running |
 | `RunPieTest.bat replay` | forced corrections without an error: the replay must not shift the character |
+| `RunPieTest.bat outage after` | the connection is lost at the key press for 0.3, 0.7 and 1.3 s |
 | `RunPieTest.bat refusal` | the server refuses the dash |
 
 Without the word `after` the stock dash is measured. Close the editor first. The scripts expect the engine in
@@ -120,8 +145,11 @@ Without the word `after` the stock dash is measured. Close the editor first. The
 ## Known limitations
 
 - A packet repeats eight moves: 80 ms at 100 frames per second, less at a higher frame rate. If more are lost in a row while
-  the dash ends, the server covers the gap with one long step and a correction is possible. After 0.25 s without moves the
-  engine moves the character on the server by itself, and a dash in that gap will be corrected.
+  the dash ends, the server covers the gap with one long step and a correction is possible.
+- With a short ping the server answers the last move of the dash before the character has stopped, and the repeats end there. A
+  packet lost in the last 80 ms of sliding can then cost a correction of a few centimetres.
+- Walking that is lost before the dash is made up for only within the engine's own step, 0.22 s. After 0.25 s without moves the
+  engine also keeps the character walking on the server by itself, so after an outage in full run the start of the dash differs.
 - A jump can still be longer than the error it corrects: by up to 8 cm on a dash in the "before" mode, and by up to 24 cm in
   either mode when the character starts to run.
 - A refused dash looks the same in both modes: with 150 ms of lag each way the client gets about
