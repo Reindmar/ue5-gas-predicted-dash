@@ -9,6 +9,7 @@
 #include "Filming/NetDemoFilmingControls.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "HAL/IConsoleManager.h"
 #include "Measurement/NetDemoCorrectionHistory.h"
 #include "Measurement/NetDemoDashHistory.h"
 #include "NetDemoMode.h"
@@ -19,6 +20,13 @@
 
 namespace
 {
+	TAutoConsoleVariable<bool> CVarHudForVideo(
+		TEXT("netdemo.HudForVideo"),
+		false,
+		TEXT("Shows only the story of the dash, in larger text, for a video that is made smaller afterwards."));
+
+	constexpr float VideoTextScale = 1.6f;
+
 	/** Font sizes in points on a 1080-line screen. */
 	constexpr float HugeFont = 34.f;
 	constexpr float TallyFont = 24.f;
@@ -51,17 +59,24 @@ void ANetDemoHUD::DrawHUD()
 	}
 
 	// First what belongs to the world, so the panels are never covered by it.
-	FNetDemoHudCanvas HudCanvas(*Canvas, *Typeface);
-	DrawOtherCharacters(HudCanvas);
-	DrawCrosshair();
+	const bool bForVideo = CVarHudForVideo.GetValueOnGameThread();
+	FNetDemoHudCanvas HudCanvas(*Canvas, *Typeface, bForVideo ? VideoTextScale : 1.f);
+	if (!bForVideo)
+	{
+		DrawOtherCharacters(HudCanvas);
+		DrawCrosshair();
+	}
 
 	DrawHeader(HudCanvas);
 	DrawCorrections(HudCanvas);
 	DrawConnectionLost(HudCanvas);
 	DrawTally(HudCanvas);
-	DrawKeys(HudCanvas);
-	DrawTimeline(HudCanvas);
-	DrawOwnCharacter(HudCanvas);
+	if (!bForVideo)
+	{
+		DrawKeys(HudCanvas);
+		DrawTimeline(HudCanvas);
+		DrawOwnCharacter(HudCanvas);
+	}
 }
 
 void ANetDemoHUD::DrawHeader(FNetDemoHudCanvas& HudCanvas) const

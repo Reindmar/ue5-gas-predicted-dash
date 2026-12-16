@@ -45,7 +45,7 @@ class FNetDemoHudCanvas
 {
 public:
 	/** The font must be one that makes its glyphs at run time: a canvas draws no other in a free size. */
-	FNetDemoHudCanvas(UCanvas& InCanvas, const UFont& InTypeface);
+	FNetDemoHudCanvas(UCanvas& InCanvas, const UFont& InTypeface, float InTextScale = 1.f);
 
 	float GetWidth() const;
 	float GetHeight() const;
@@ -77,4 +77,5 @@ private:
 	UCanvas& Canvas;
 	const UFont& Typeface;
 	float Scale;
+	float TextScale;
 };

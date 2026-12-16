@@ -14,10 +14,11 @@ namespace
 	constexpr float MinFontSize = 9.f;
 }
 
-FNetDemoHudCanvas::FNetDemoHudCanvas(UCanvas& InCanvas, const UFont& InTypeface)
+FNetDemoHudCanvas::FNetDemoHudCanvas(UCanvas& InCanvas, const UFont& InTypeface, float InTextScale)
 	: Canvas(InCanvas)
 	, Typeface(InTypeface)
 	, Scale(FMath::Clamp(InCanvas.ClipY / DesignHeight, MinScale, MaxScale))
+	, TextScale(InTextScale)
 {
 }
 
@@ -33,7 +34,7 @@ float FNetDemoHudCanvas::GetHeight() const
 
 FSlateFontInfo FNetDemoHudCanvas::MakeFont(float Size, bool bBold) const
 {
-	const float FontSize = FMath::Max(MinFontSize, FMath::RoundToFloat(Scaled(Size)));
+	const float FontSize = FMath::Max(MinFontSize, FMath::RoundToFloat(Scaled(Size) * TextScale));
 	return FSlateFontInfo(&Typeface, FontSize, bBold ? TEXT("Bold") : TEXT("Regular"));
 }
 
