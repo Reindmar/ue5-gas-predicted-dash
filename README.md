@@ -4,6 +4,12 @@ A player dashes; the packet that should tell the server about it is lost. With t
 server learns about the dash late and pulls the player back. This project keeps the same ability and changes how its request
 and its moves travel, so the server makes the same dash as the client and has nothing to correct.
 
+What makes it hard: abilities and character movement reach the server separately, and at dash speed the engine corrects the
+client for about one millisecond of disagreement. Delivering the request is not enough; the dash must also start and end at
+the same moment on both sides.
+
+Result: with 10% of packets lost, the server corrected 17 and 19 dashes of 50 before, and none after.
+
 One server, two clients, 150 ms of lag and 10% of packets lost each way:
 
 | Before: stock GAS delivery (`netdemo.Mode 0`) | After: the request travels in the moves (`netdemo.Mode 1`) |
@@ -12,14 +18,14 @@ One server, two clients, 150 ms of lag and 10% of packets lost each way:
 
 ## Result
 
-Each cell holds two separate runs of 50 dashes, 1500 cm in 1 s each, on one PC.
+"a / b" are two separate runs of 50 dashes, 1500 cm in 1 s each, on one PC.
 
-| Packet loss | Mode | Corrections during the dash (of them, moved the character) | Dashes corrected, of 50 | Largest jump on screen | Latest start on the server after the key press |
-|---|---|---|---|---|---|
-| 10%, at random | before | 82 / 125 (37 / 68) | 17 / 19 | 112 / 182 cm | 504 / 824 ms |
-| 10%, at random | **after** | **0 / 0** | **0 / 0** | **0 / 0 cm** | 188 / 178 ms |
-| bursts: nothing for 50 ms out of every 500 ms | before | 63 / 95 (35 / 51) | 6 / 9 | 130 / 112 cm | 533 / 526 ms |
-| bursts: nothing for 50 ms out of every 500 ms | **after** | **0 / 0** | **0 / 0** | **0 / 0 cm** | 216 / 211 ms |
+| Packet loss | Mode | Dashes corrected, of 50 | Largest jump on screen | Corrections during the dash | Of them, moved the character | Latest start on the server after the key press |
+|---|---|---|---|---|---|---|
+| 10%, at random | before | 17 / 19 | 112 / 182 cm | 82 / 125 | 36 / 67 | 504 / 824 ms |
+| 10%, at random | **after** | **0 / 0** | **0 / 0 cm** | **0 / 0** | **0 / 0** | 188 / 178 ms |
+| bursts: nothing for 50 ms out of every 500 ms | before | 6 / 9 | 130 / 112 cm | 63 / 95 | 35 / 51 | 533 / 526 ms |
+| bursts: nothing for 50 ms out of every 500 ms | **after** | **0 / 0** | **0 / 0 cm** | **0 / 0** | **0 / 0** | 216 / 211 ms |
 
 The median start on the server is the same in both modes, about 164-170 ms: the 150 ms of lag and a frame or two. The difference is in the dashes
 whose packets were lost. Bursts of 120 ms, one run per mode: 96 corrections in 15 dashes before, none after.
@@ -56,18 +62,22 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
   packet brings the last eight moves again, and the server simulates those it is missing. This is input redundancy, limited to
   the moments that need it.
   A packet of moves then takes 121 bytes on average and 212 at most, instead of 16 for a character that mostly stands.
-- **A late dash is caught up with, up to a limit.** When the connection is gone for longer, the server starts the dash with the
-  client's clock, so both end together, and makes up for at most 0.5 s of its way at once (`MaxAbilityCatchUpTime`). The rest
-  of the way is lost: the player with the bad connection pays for it, and the others do not see a character fly across the
-  map. The start cannot be named earlier than the last move the server accepted without the request, so a modified client gains
-  no more than it would by staying silent for that long.
+- **A late dash is caught up with, up to a limit.** When the connection is gone for longer, the server gives the dash the
+  client's clock, so both end together, and simulates the part it has missed at once: at most 1 s of it, which is the whole
+  dash (`MaxAbilityCatchUpTime`). The price is paid by the other players, who may see the character jump by up to 1500 cm. A
+  lower limit favours them, and the player with the bad connection loses the rest of the distance.
 
-  | Nothing gets through, from the key press on | Way that counts, of 1500 cm | Corrections that move the character |
-  |---|---|---|
-  | 0.3 s | all of it | none |
-  | 0.7 s | 1348-1359 cm | one, 162-171 cm |
-  | 1.3 s, longer than the dash | 760 cm | one, 752-765 cm |
-  | 1.3 s with the limit raised to 1.0 s | all of it | one, 1-16 cm |
+  | Nothing gets through, from the key press on | Limit | Distance on the server | Corrections that move the character |
+  |---|---|---|---|
+  | 0.3 s | 1.0 s | 1518-1522 cm | none |
+  | 0.7 s | 1.0 s | 1515-1524 cm | none |
+  | 1.3 s, longer than the dash | 1.0 s | 1511 cm | one, 3-14 cm |
+  | 0.7 s | 0.5 s | 1336-1354 cm | one, 168-178 cm |
+  | 1.3 s, longer than the dash | 0.5 s | 761 cm | one, 752-757 cm |
+
+  The client names the start, so the server does not take its word for it. The start cannot lie before the last move that came
+  without the request, and the server makes up for no more time than it has heard nothing by its own clock. A modified client
+  gains no more than it would by staying silent for that long.
 
 - **A replay repeats the moves as they were made**, in both modes. After a correction the client replays its unanswered moves, and three
   details of the engine made that jump further than the mistake it corrected. They are worked around in the project's movement
@@ -83,12 +93,12 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
 
 ## Code tour
 
-In reading order; each header explains its part before the code.
+In reading order; each header explains its part before the code in the `.cpp` next to it.
 
-1. [`NetDemoAbility_Dash`](Source/OnlineThirdPerson/AbilitySystem/Abilities/NetDemoAbility_Dash.cpp): the dash itself, a predicted
+1. [`NetDemoAbility_Dash`](Source/OnlineThirdPerson/AbilitySystem/Abilities/NetDemoAbility_Dash.h): the dash itself, a predicted
    ability with a stock root motion task. It is the same in both modes.
-2. [`NetDemoAbilitySystemComponent`](Source/OnlineThirdPerson/AbilitySystem/NetDemoAbilitySystemComponent.cpp): from a key press to
-   an activation. `ActivateWithPayload` sends the request, `ServeActivationRequestFromMove` receives it.
+2. [`NetDemoAbilitySystemComponent`](Source/OnlineThirdPerson/AbilitySystem/NetDemoAbilitySystemComponent.h): from a key press to
+   an activation. In the `.cpp`, `ActivateWithPayload` sends the request, `ServeActivationRequestFromMove` receives it.
 3. [`NetDemoCharacterMovementComponent`](Source/OnlineThirdPerson/Movement/NetDemoCharacterMovementComponent.h): the whole story
    of a dash over a bad network, listed at the top of the header. In the `.cpp`, `ServerMove_PerformMovement` and
    `CatchUpWithClient` are the heart of it.
@@ -96,7 +106,7 @@ In reading order; each header explains its part before the code.
    how moves are repeated.
 5. [`NetDemoCorrections`](Source/OnlineThirdPerson/Movement/NetDemoCorrections.h): three work-arounds for the engine, each with
    the reason and the engine's lines.
-6. [`NetDemoGameplayAbility`](Source/OnlineThirdPerson/AbilitySystem/NetDemoGameplayAbility.cpp): shared effects with numbers
+6. [`NetDemoGameplayAbility`](Source/OnlineThirdPerson/AbilitySystem/NetDemoGameplayAbility.h): shared effects with numbers
    given by the ability, the cooldown included.
 
 ## Architecture
@@ -150,7 +160,8 @@ Without the word `after` the stock dash is measured. Close the editor first. The
 - With a short ping the server answers the last move of the dash before the character has stopped, and the repeats end there. A
   packet lost in the last 80 ms of sliding can then cost a correction of a few centimetres.
 - Walking that is lost before the dash is made up for only within the engine's own step, 0.22 s. After 0.25 s without moves the
-  engine also keeps the character walking on the server by itself, so after an outage in full run the start of the dash differs.
+  engine also keeps the character walking on the server by itself, so after an outage in full run the start of the dash differs,
+  and the caught-up dash comes on top of that walk.
 - After more than 1.25 s of silence the engine gives the remaining moves of the first packet no time. If a dash is still running
   then, the server stays up to 80 ms behind until a correction.
 - A jump can still be longer than the error it corrects: by up to 8 cm on a dash in the "before" mode, and by up to 24 cm in
@@ -158,7 +169,8 @@ Without the word `after` the stock dash is measured. Close the editor first. The
 - A refused dash looks the same in both modes: with 150 ms of lag each way the client gets about
   490 cm before it learns of the refusal and is back 0.7 s after the key press. Cost and cooldown do not stay.
 - Stun, slow and exhaustion reach the owning client by replication, so for about one round trip it predicts the old speed.
-- Hits are checked by distance and line of sight at the moment the request arrives. There is no lag compensation.
+- Hits are checked by distance and line of sight at the moment the request arrives. There is no lag compensation, and the
+  direction of the attack is not checked.
 - The engine's check of the client's clock (`bMovementTimeDiscrepancyDetection`) is off by default and the project leaves it
   off; a sped-up client is as possible here as in any project with stock character movement. A project that turns the check on
   has to count the time of a catch-up for it as well.
