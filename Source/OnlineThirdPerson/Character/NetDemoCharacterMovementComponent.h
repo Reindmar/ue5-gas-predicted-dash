@@ -86,7 +86,7 @@ public:
 
 	/**
 	 * Owning client only: called by the engine to send a move (ServerMovePacked, unreliable). While a movement that came with
-	 * an ability request lasts, and for a moment after it, the packet also repeats the last few moves before the new one,
+	 * an ability request lasts, and until the server has answered its last move, the packet also repeats the last few moves,
 	 * so the next packet that arrives brings the lost moves as well. Losing more moves in a row than a packet repeats (8)
 	 * still makes the server cover the gap with one long step, as it does in plain walking.
 	 */
@@ -161,9 +161,30 @@ private:
 
 	UAbilitySystemComponent* GetAbilitySystem() const;
 
+	/** Owning client: whether the packet about to be sent should repeat recent moves. See CallServerMovePacked. */
+	bool ShouldRepeatMoves();
+
+	/**
+	 * Server only: brings root motion that an ability has just started up to the client's, when the request came too late for
+	 * the engine's step to cover the time since the client started it. The source's clock is set to the client's, so both end
+	 * together; the way is made up for at most MaxAbilityCatchUpTime.
+	 */
+	void CatchUpWithClient(FRootMotionSource& Source, float StartTimeStamp, float MoveTimeStamp);
+
+	/** Server only: removes root motion that has run out and applies its finish velocity, without waiting for the next move. */
+	void RemoveFinishedRootMotion(float DeltaTime);
+
 	/** Ground speed while sprinting, as a multiple of the MoveSpeed attribute. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.6f;
+
+	/**
+	 * How much of a movement ability's way the server makes up for at once when the request comes late, after a lost
+	 * connection. More is kinder to the player with the bad connection, less to everybody who sees the character jump.
+	 * The engine's own step already covers 0.22 s. Console variable netdemo.MaxAbilityCatchUpTime overrides it.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities", meta = (ClampMin = "0.22", Units = "s"))
+	float MaxAbilityCatchUpTime = 0.5f;
 
 	/** While the owner's ability system has any of these tags the character cannot move or jump. */
 	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Abilities")
@@ -179,7 +200,7 @@ private:
 	/** Owning client: the request every new move takes along, until the server answers a move that carried it. */
 	FNetDemoMoveAbilityRequest UnconfirmedAbilityRequest;
 
-	/** Owning client: world time until which packets repeat recent moves. */
+	/** Owning client: world time after which packets stop repeating moves even if the server has not answered. Zero: not repeating. */
 	double RepeatMovesUntilSeconds = 0.0;
 
 	/** Storage for moves on their way to the server and back out of a packet; makes every move able to hold a request. */

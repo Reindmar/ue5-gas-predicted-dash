@@ -5,6 +5,7 @@
 #include "AbilitySystemGlobals.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/RootMotionSource.h"
+#include "HAL/IConsoleManager.h"
 #include "NetDemoGameplayTags.h"
 #include "OnlineThirdPerson.h"
 
@@ -203,8 +204,13 @@ public:
 
 namespace
 {
-	/** How long after the root motion has ended moves are still repeated: the character is sliding to a stop. */
-	constexpr double RepeatMovesTailSeconds = 0.3;
+	/** Moves are repeated until the server has answered the last one with root motion, but no longer than this after its end. */
+	constexpr double MaxRepeatMovesTailSeconds = 1.0;
+
+	TAutoConsoleVariable<float> CVarMaxAbilityCatchUpTime(
+		TEXT("netdemo.MaxAbilityCatchUpTime"),
+		-1.f,
+		TEXT("Seconds of a late dash's way that the server makes up for at once. Negative: the character's own setting."));
 }
 
 UNetDemoCharacterMovementComponent::FOnRootMotionStarted UNetDemoCharacterMovementComponent::OnRootMotionStarted;
@@ -228,7 +234,30 @@ void UNetDemoCharacterMovementComponent::SendAbilityRequestInMoves(const FNetDem
 
 	// The same moment the engine gives a Root Motion Source applied now as its start: the end of the last move made.
 	UnconfirmedAbilityRequest.StartTimeStamp = GetPredictionData_Client_Character()->CurrentTimeStamp;
-	RepeatMovesUntilSeconds = GetWorld()->GetTimeSeconds() + RepeatMovesTailSeconds;
+	RepeatMovesUntilSeconds = GetWorld()->GetTimeSeconds() + MaxRepeatMovesTailSeconds;
+}
+
+bool UNetDemoCharacterMovementComponent::ShouldRepeatMoves()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now >= RepeatMovesUntilSeconds)
+	{
+		return false;
+	}
+	if (CurrentRootMotion.HasActiveRootMotionSources())
+	{
+		RepeatMovesUntilSeconds = Now + MaxRepeatMovesTailSeconds;
+		return true;
+	}
+
+	// An answered move leaves the list, so the last move with root motion is answered when none is left in it.
+	const bool bRootMotionUnanswered = GetPredictionData_Client_Character()->SavedMoves.ContainsByPredicate(
+		[](const FSavedMovePtr& Move) { return Move->SavedRootMotion.HasActiveRootMotionSources(); });
+	if (!bRootMotionUnanswered)
+	{
+		RepeatMovesUntilSeconds = 0.0;
+	}
+	return bRootMotionUnanswered;
 }
 
 void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove,
@@ -237,14 +266,8 @@ void UNetDemoCharacterMovementComponent::CallServerMovePacked(const FSavedMove_C
 	auto& RepeatedMoves = static_cast<FNetDemoNetworkMoveDataContainer&>(*MoveDataContainer).RepeatedMoves;
 	RepeatedMoves.Reset();
 
-	const double Now = GetWorld()->GetTimeSeconds();
-	if (Now < RepeatMovesUntilSeconds)
+	if (ShouldRepeatMoves())
 	{
-		if (CurrentRootMotion.HasActiveRootMotionSources())
-		{
-			RepeatMovesUntilSeconds = Now + RepeatMovesTailSeconds;
-		}
-
 		// The server cannot stand in for a lost move by a longer step of the next one. That works while the speed does
 		// not change, but where the dash ends one long step and two short ones finish in different places.
 		const TArray<FSavedMovePtr>& SavedMoves = GetPredictionData_Client_Character()->SavedMoves;
@@ -312,11 +335,93 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 			Super::ServerMove_PerformMovement(MoveBeforeStart);
 		}
 
-		// Handed over before the move is simulated, so the root motion the ability starts already acts in this move.
+		// Handed over before the move is simulated, so the root motion the ability starts already acts in this move. The
+		// same request comes with many moves; only the first one starts anything.
+		const int32 NumSourcesBefore = CurrentRootMotion.PendingAddRootMotionSources.Num();
 		OnAbilityRequestReceived.ExecuteIfBound(Request);
+		if (CurrentRootMotion.PendingAddRootMotionSources.Num() > NumSourcesBefore)
+		{
+			// Held by value: catching up may end the dash and remove the source.
+			const TSharedPtr<FRootMotionSource> Source = CurrentRootMotion.PendingAddRootMotionSources.Last();
+			CatchUpWithClient(*Source, Request.StartTimeStamp, Move.TimeStamp);
+		}
 	}
 
 	Super::ServerMove_PerformMovement(MoveData);
+}
+
+void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& Source, float StartTimeStamp, float MoveTimeStamp)
+{
+	FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
+
+	// Every move since the start carries the request, so the start cannot lie before a move that came without it. Without
+	// this a modified client could name an earlier start and be given way for free. A start after the move is left over
+	// from before a reset of the client's clock; then nothing is late.
+	const float TimeSinceStart = MoveTimeStamp - FMath::Max(StartTimeStamp, ServerData.LastReceivedClientTimeStamp);
+	if (!(TimeSinceStart > 0.f))
+	{
+		return;
+	}
+
+	// What the engine will simulate for this move: at most 1.75 * MaxMoveDeltaTime = 0.22 s (GetBaseServerMoveDeltaTime,
+	// CharacterMovementComponent.cpp:12637), less when the server has already moved the silent client's character by
+	// itself (ForcePositionUpdate), and nothing after too long a silence (VerifyClientTimeStamp, :9401).
+	const bool bEngineSkipsMove = ServerData.bTriggeringForcedUpdates && ServerData.bForcedUpdateDurationExceeded;
+	const float EngineStep = bEngineSkipsMove ? 0.f : ServerData.GetServerMoveDeltaTime(MoveTimeStamp, CharacterOwner->GetActorTimeDilation());
+	const bool bEndedOnClient = Source.IsTimeOutEnabled() && TimeSinceStart >= Source.GetDuration();
+	if (!bEndedOnClient && EngineStep >= TimeSinceStart - UE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// The way is covered here. The engine still has to simulate the move itself, or it would not compare positions and answer
+	// the client, so it is left a millisecond: 1.5 cm of a dash, which is within its tolerance.
+	constexpr float StepLeftToEngine = 0.001f;
+	const float ConsoleLimit = CVarMaxAbilityCatchUpTime.GetValueOnGameThread();
+	const float CaughtUpTime = FMath::Max(0.f, TimeSinceStart - StepLeftToEngine);
+	float WayTime = FMath::Min(CaughtUpTime, ConsoleLimit >= 0.f ? ConsoleLimit : MaxAbilityCatchUpTime);
+	if (Source.IsTimeOutEnabled())
+	{
+		WayTime = FMath::Min(WayTime, Source.GetDuration());
+	}
+	UE_LOG(LogNetDemo, Log, TEXT("Activation: the request came %.0f ms after the start, %.0f ms of the way are made up for%s"),
+		TimeSinceStart * 1000.f, WayTime * 1000.f, bEndedOnClient ? TEXT(", the client's dash is over") : TEXT(""));
+
+	// A source holds still until its start time has come (RootMotionSource.cpp:1557), so the start is put before this step.
+	// Short steps, as the engine makes them itself: the character stops at walls and follows the ground.
+	Source.StartTime = ServerData.CurrentClientTimeStamp - WayTime;
+	for (float TimeLeft = WayTime; TimeLeft > MIN_TICK_TIME; TimeLeft -= MaxSimulationTimeStep)
+	{
+		PerformMovement(FMath::Min(TimeLeft, MaxSimulationTimeStep));
+	}
+
+	// The clock is the client's, however much of the way was made up for. What is over for the client is over here too, and
+	// the engine gets the rest of the step for ordinary movement.
+	if (bEndedOnClient)
+	{
+		Source.SetTime(Source.GetDuration());
+		RemoveFinishedRootMotion(StepLeftToEngine);
+	}
+	else
+	{
+		Source.SetTime(CaughtUpTime);
+	}
+	const float TimeSinceEnd = bEndedOnClient ? TimeSinceStart - Source.GetDuration() : 0.f;
+	ServerData.CurrentClientTimeStamp = FMath::Max(ServerData.CurrentClientTimeStamp, MoveTimeStamp - FMath::Max(TimeSinceEnd, StepLeftToEngine));
+}
+
+void UNetDemoCharacterMovementComponent::RemoveFinishedRootMotion(float DeltaTime)
+{
+	if (!CurrentRootMotion.HasActiveRootMotionSources())
+	{
+		return;
+	}
+	CurrentRootMotion.CleanUpInvalidRootMotion(DeltaTime, *CharacterOwner, *this);
+	if (!CurrentRootMotion.HasActiveRootMotionSources())
+	{
+		// Also forgets that a source was setting the velocity; with that flag left on, the character would never brake.
+		CurrentRootMotion.Clear();
+	}
 }
 
 void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel)
@@ -327,14 +432,9 @@ void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, f
 	// the dash's last move would be sent in between: as one during root motion, from which the client takes no horizontal
 	// velocity. Finishing here makes that correction an ordinary one. For the server's own movement it is the same clamp a
 	// moment earlier, as long as the dash's speed limit is not below the jump speed, which it would then cut on the client only.
-	if (HasValidData() && CharacterOwner->HasAuthority() && CurrentRootMotion.HasActiveRootMotionSources())
+	if (HasValidData() && CharacterOwner->HasAuthority())
 	{
-		CurrentRootMotion.CleanUpInvalidRootMotion(DeltaTime, *CharacterOwner, *this);
-		if (!CurrentRootMotion.HasActiveRootMotionSources())
-		{
-			// Also forgets that a source was setting the velocity; with that flag left on, the character would never brake.
-			CurrentRootMotion.Clear();
-		}
+		RemoveFinishedRootMotion(DeltaTime);
 	}
 }
 
