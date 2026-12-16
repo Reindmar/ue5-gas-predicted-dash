@@ -5,7 +5,6 @@
 #include "AbilitySystem/NetDemoAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
-#include "Character/NetDemoCharacterMovementComponent.h"
 #include "Character/NetDemoDeathComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/LocalPlayer.h"
@@ -15,6 +14,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "Input/NetDemoInputConfig.h"
 #include "InputActionValue.h"
+#include "Movement/NetDemoCharacterMovementComponent.h"
 
 ANetDemoCharacter::ANetDemoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UNetDemoCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))

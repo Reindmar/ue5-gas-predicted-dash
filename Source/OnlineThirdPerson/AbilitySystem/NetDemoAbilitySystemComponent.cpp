@@ -1,7 +1,7 @@
 #include "AbilitySystem/NetDemoAbilitySystemComponent.h"
 
 #include "AbilitySystem/NetDemoGameplayAbility.h"
-#include "Character/NetDemoCharacterMovementComponent.h"
+#include "Movement/NetDemoCharacterMovementComponent.h"
 #include "NetDemoMode.h"
 
 namespace

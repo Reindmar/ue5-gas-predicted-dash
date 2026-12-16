@@ -1,12 +1,12 @@
-#include "Character/NetDemoCharacterMovementComponent.h"
+#include "Movement/NetDemoCharacterMovementComponent.h"
 
 #include "AbilitySystem/NetDemoAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "Character/NetDemoCorrections.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/RootMotionSource.h"
 #include "HAL/IConsoleManager.h"
+#include "Movement/NetDemoCorrections.h"
 #include "NetDemoGameplayTags.h"
 #include "OnlineThirdPerson.h"
 

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Character/NetDemoCharacterMoves.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
+#include "Movement/NetDemoCharacterMoves.h"
 #include "NetDemoCharacterMovementComponent.generated.h"
 
 class UAbilitySystemComponent;

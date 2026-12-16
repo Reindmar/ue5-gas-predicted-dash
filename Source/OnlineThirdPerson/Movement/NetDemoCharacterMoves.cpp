@@ -1,8 +1,8 @@
-#include "Character/NetDemoCharacterMoves.h"
+#include "Movement/NetDemoCharacterMoves.h"
 
-#include "Character/NetDemoCharacterMovementComponent.h"
-#include "Character/NetDemoCorrections.h"
 #include "GameFramework/Character.h"
+#include "Movement/NetDemoCharacterMovementComponent.h"
+#include "Movement/NetDemoCorrections.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 // FNetDemoSavedMove

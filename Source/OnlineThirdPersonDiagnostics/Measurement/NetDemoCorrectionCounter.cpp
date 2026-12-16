@@ -1,10 +1,10 @@
 #include "Measurement/NetDemoCorrectionCounter.h"
 
 #include "Algo/Count.h"
-#include "Character/NetDemoCharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerState.h"
+#include "Movement/NetDemoCharacterMovementComponent.h"
 #include "OnlineThirdPerson.h"
 
 void UNetDemoCorrectionCounter::Initialize(FSubsystemCollectionBase& Collection)

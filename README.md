@@ -89,12 +89,12 @@ In reading order; each header explains its part before the code.
    ability with a stock root motion task. It is the same in both modes.
 2. [`NetDemoAbilitySystemComponent`](Source/OnlineThirdPerson/AbilitySystem/NetDemoAbilitySystemComponent.cpp): from a key press to
    an activation. `ActivateWithPayload` sends the request, `ServeActivationRequestFromMove` receives it.
-3. [`NetDemoCharacterMovementComponent`](Source/OnlineThirdPerson/Character/NetDemoCharacterMovementComponent.h): the whole story
+3. [`NetDemoCharacterMovementComponent`](Source/OnlineThirdPerson/Movement/NetDemoCharacterMovementComponent.h): the whole story
    of a dash over a bad network, listed at the top of the header. In the `.cpp`, `ServerMove_PerformMovement` and
    `CatchUpWithClient` are the heart of it.
-4. [`NetDemoCharacterMoves`](Source/OnlineThirdPerson/Character/NetDemoCharacterMoves.h): what a move and a packet look like, and
+4. [`NetDemoCharacterMoves`](Source/OnlineThirdPerson/Movement/NetDemoCharacterMoves.h): what a move and a packet look like, and
    how moves are repeated.
-5. [`NetDemoCorrections`](Source/OnlineThirdPerson/Character/NetDemoCorrections.h): three work-arounds for the engine, each with
+5. [`NetDemoCorrections`](Source/OnlineThirdPerson/Movement/NetDemoCorrections.h): three work-arounds for the engine, each with
    the reason and the engine's lines.
 6. [`NetDemoGameplayAbility`](Source/OnlineThirdPerson/AbilitySystem/NetDemoGameplayAbility.cpp): shared effects with numbers
    given by the ability, the cooldown included.

@@ -2,7 +2,6 @@
 
 #include "AbilitySystem/NetDemoAbilitySystemComponent.h"
 #include "Algo/Count.h"
-#include "Character/NetDemoCharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -10,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Measurement/NetDemoMeasurementRelay.h"
+#include "Movement/NetDemoCharacterMovementComponent.h"
 #include "OnlineThirdPerson.h"
 #include "TimerManager.h"
 

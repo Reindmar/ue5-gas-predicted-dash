@@ -1,6 +1,6 @@
 #include "AbilitySystem/Abilities/NetDemoAbility_Sprint.h"
 
-#include "Character/NetDemoCharacterMovementComponent.h"
+#include "Movement/NetDemoCharacterMovementComponent.h"
 
 UNetDemoAbility_Sprint::UNetDemoAbility_Sprint()
 {
