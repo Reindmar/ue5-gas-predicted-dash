@@ -3,7 +3,7 @@
 #include "GameplayTagContainer.h"
 #include "NetDemoStopwatchRecord.generated.h"
 
-/** The movements the stopwatch times. Their names appear in the log, where Tools/pie_test.py looks for them. */
+/** The movements the stopwatch times. Their names appear in the log, where Tools/pie_driver.py looks for them. */
 UENUM()
 enum class ENetDemoTimedMovement : uint8
 {

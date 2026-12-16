@@ -83,7 +83,8 @@ void ANetDemoCharacter::NotifyControllerChanged()
 	if (PlayerController && PlayerController->IsLocalController() && InputMapping)
 	{
 		const ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer();
-		if (auto* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem =
+			ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 		{
 			InputSubsystem->AddMappingContext(InputMapping, 0);
 		}

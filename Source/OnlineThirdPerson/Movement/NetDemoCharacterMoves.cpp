@@ -20,9 +20,10 @@ void FNetDemoSavedMove::SetMoveFor(ACharacter* Character, float InDeltaTime, FVe
 {
 	FSavedMove_Character::SetMoveFor(Character, InDeltaTime, NewAccel, ClientData);
 
-	const auto* Movement = CastChecked<UNetDemoCharacterMovementComponent>(Character->GetCharacterMovement());
-	bWantsToSprint = Movement->bWantsToSprint;
-	AbilityRequest = Movement->UnansweredAbilityRequest;
+	const UNetDemoCharacterMovementComponent* Movement =
+		CastChecked<UNetDemoCharacterMovementComponent>(Character->GetCharacterMovement());
+	bWantsToSprint = Movement->GetSprintInput();
+	AbilityRequest = Movement->GetUnansweredAbilityRequest();
 }
 
 uint8 FNetDemoSavedMove::GetCompressedFlags() const

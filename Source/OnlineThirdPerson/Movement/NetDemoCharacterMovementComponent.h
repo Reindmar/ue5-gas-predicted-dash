@@ -71,6 +71,7 @@ public:
 	 * lost packet does not lose it, and it cannot arrive earlier or later than the move it belongs to, as an RPC could.
 	 */
 	void SetSprintInput(bool bNewWantsToSprint);
+	bool GetSprintInput() const { return bWantsToSprint; }
 
 	/**
 	 * Owning client, called by the ability system right after it has started an ability: attaches the request to every new move
@@ -145,9 +146,6 @@ protected:
 	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 
 private:
-	// Reads bWantsToSprint and UnansweredAbilityRequest, which a new move takes along.
-	friend class FNetDemoSavedMove;
-
 	/**
 	 * True while the sprint request of the current move is granted by this machine's tags. Tags reach the client by
 	 * replication, so after the server forbids sprinting (exhaustion, stun) the client predicts the old speed for about one
