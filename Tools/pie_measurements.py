@@ -1,0 +1,400 @@
+"""The scenarios that measure the dash: series with packet loss, a refusal by the server, replays after corrections, and a
+connection lost at the key press. The tables in README.md come from here.
+"""
+import os
+import random
+import re
+import statistics
+import time
+
+import unreal
+
+from pie_driver import (
+    BAD_LOSS_PERCENT, BURST_PERIOD_SECONDS, DASH_DISTANCE, DASH_SECONDS, LANE_START, MODE, MOVED_CM, SAME_PLACE_CM,
+    SCREENSHOT_FOLDER, attribute_value, client_worlds, corrections, dash_window, distance_2d, face_lane, has_tag,
+    hold, lane_setup, let_frames_settle, local_character, log_lines_after, make_network_bad, measurement_lines, press,
+    release, same_character_in, server_world, start_play, stopwatch_mark, stopwatch_records, wait_seconds, wait_until,
+    wait_until_dash_is_ready)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Series: many dashes in a row, measured by the game's own stopwatch and correction counter and summed up in a table
+# ----------------------------------------------------------------------------------------------------------------------
+
+CLEAN_SERIES_DASHES = 10
+BAD_SERIES_DASHES = 50
+
+
+# In a running series W is held from before the press until the dash is over and the character runs on.
+RUN_ON_SECONDS = DASH_SECONDS + 0.5
+
+
+# What a series can measure: the key to press and the name the stopwatch gives to the movement it causes.
+DASH = ("Q", "RootMotion")
+JUMP = ("SpaceBar", "LeftGround")
+
+
+def press_and_watch(key, running):
+    """Presses the key on the first client and lets everything it causes happen. Returns the greatest height on the server."""
+    first = client_worlds()[0]
+    on_server = same_character_in(server_world(), local_character(first))
+    if running:
+        press(first, "W")
+        yield from wait_seconds(0.3)
+    else:
+        yield from face_lane(first)
+    press(first, key)
+    pressed_at = time.monotonic()
+    highest = on_server.get_actor_location().z
+    # The server closes a stopwatch record 2 s after its first mark, and marks can be late by a resend.
+    while time.monotonic() - pressed_at < 3.2:
+        if time.monotonic() - pressed_at > 0.1:
+            release(first, key)
+        if running and time.monotonic() - pressed_at > RUN_ON_SECONDS:
+            release(first, "W")
+        highest = max(highest, on_server.get_actor_location().z)
+        yield
+    return highest
+
+
+def measure_press(index, what, running, pause):
+    """One press and everything the game logged about it, as a row of the table."""
+    key, movement = what
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until_dash_is_ready(mine, on_server)
+    start = on_server.get_actor_location()
+    corrections_before = len(corrections())
+    records_before = len(stopwatch_records(movement))
+    step_cuts_before = len(measurement_lines("Activation"))
+    yield from let_frames_settle()
+    yield from wait_seconds(pause)
+    highest = yield from press_and_watch(key, running)
+
+    end = on_server.get_actor_location()
+    records = stopwatch_records(movement)[records_before:]
+    marks = {machine: stopwatch_mark(records[-1], machine) if records else None for machine in ("owner", "server", "observer")}
+
+    # In a standing series nothing else moves the character, so a correction outside the window is the dash's late
+    # echo. In a running series it can also come from plain running. Either way it is counted apart, not hidden.
+    window = dash_window(records[-1]) if records and what == DASH else (0.0, 0.0)
+    seen = corrections()[corrections_before:]
+    in_window = [correction for correction in seen if window[0] <= correction["moved"] <= window[1]]
+    return dict(
+        press=index + 1,
+        started=bool(records),
+        timed=what != DASH or window[0] > 0.0,
+        # The server logs a line when moves around the start were lost and it had to cut its step there or catch up.
+        step_cut=len(measurement_lines("Activation")) > step_cuts_before,
+        owner=marks["owner"],
+        server=marks["server"],
+        observer=marks["observer"],
+        end=end,
+        # Off the lane the character meets walls and the edge of the map, and the row measures them instead of the network.
+        on_lane=abs(end.z - start.z) < SAME_PLACE_CM and abs(end.y - LANE_START[1]) < 60.0,
+        end_error=distance_2d(mine.get_actor_location(), end),
+        server_distance=distance_2d(start, end),
+        server_rise=highest - start.z,
+        corrections=len(seen),
+        in_window=len(in_window),
+        moved_in_window=len([correction for correction in in_window if correction["jump"] > MOVED_CM]),
+        largest_jump=max((correction["jump"] for correction in seen), default=0.0),
+        largest_error=max((correction["error"] for correction in seen), default=0.0),
+        # How much longer a jump was than the disagreement it made up for: what the replay added by itself.
+        replay_excess=max((correction["jump"] - correction["error"] for correction in seen), default=0.0))
+
+
+def movement_series(report, name, count, what, running=False):
+    """Makes the first client dash or jump count times, standing still or while running. Returns one row per press."""
+    # One round of this loop lasts almost a whole number of burst periods. Without a random pause the key presses would
+    # keep the same distance from the bursts and miss the worst one, a burst right at the start of the dash.
+    pauses = random.Random(1)
+    rows = []
+    for index in range(count):
+        rows.append((yield from measure_press(index, what, running, pauses.uniform(0.0, BURST_PERIOD_SECONDS))))
+
+    report.check("%s series: after every press owner and server agree again" % name,
+                 all(row["end_error"] < SAME_PLACE_CM for row in rows),
+                 "largest difference %.1f cm" % max(row["end_error"] for row in rows))
+    # Without the key press in the record the window is unknown and the row would count no corrections in it.
+    report.check("%s series: the stopwatch timed every press" % name, all(row["timed"] for row in rows))
+    strays = ["%d at (%.0f, %.0f, %.0f)" % (row["press"], row["end"].x, row["end"].y, row["end"].z) for row in rows if not row["on_lane"]]
+    report.check("%s series: the character never left the lane" % name, not strays, "off it ended presses: %s" % strays)
+    return rows
+
+
+def describe(values, unit):
+    if not values:
+        return "no data"
+    return "median %.0f, least %.0f, most %.0f %s" % (statistics.median(values), min(values), max(values), unit)
+
+
+def csv_cell(value):
+    if value is None:
+        return ""
+    return str(round(value, 1)) if isinstance(value, float) else str(value)
+
+
+def report_series(report, name, rows):
+    count = len(rows)
+    started = [row for row in rows if row["started"]]
+    moved = [row for row in rows if row["server"] is not None]
+    report.info("%s series: %d presses, %d started on the pressing client, %d moved by the server (%d%%)"
+                % (name, count, len(started), len(moved), round(100.0 * len(moved) / count)))
+    report.info("%s series: presses where moves around the start were lost for good and the server cut its step or caught up: %d"
+                % (name, len([row for row in rows if row["step_cut"]])))
+    report.info("%s series: server start after the key press: %s" % (name, describe([row["server"] for row in moved], "ms")))
+    report.info("%s series: other client start after the key press: %s"
+                % (name, describe([row["observer"] for row in rows if row["observer"] is not None], "ms")))
+    report.info("%s series: distance covered on the server: %s" % (name, describe([row["server_distance"] for row in rows], "cm")))
+    report.info("%s series: height gained on the server: %s" % (name, describe([row["server_rise"] for row in rows], "cm")))
+    report.info("%s series: position corrections per press: %s; presses followed by a jump of position over 50 cm: %d; largest %.0f cm"
+                % (name, describe([row["corrections"] for row in rows], ""), len([row for row in rows if row["largest_jump"] > 50.0]),
+                   max(row["largest_jump"] for row in rows)))
+
+    report.info("%s series: corrections inside the dash window: %d, in %d presses; of them %d moved the character, in %d presses"
+                % (name, sum(row["in_window"] for row in rows), len([row for row in rows if row["in_window"]]),
+                   sum(row["moved_in_window"] for row in rows), len([row for row in rows if row["moved_in_window"]])))
+    report.info("%s series: corrections outside the dash window: %d; the largest jump beyond the server's disagreement: %.0f cm"
+                % (name,
+                   sum(row["corrections"] - row["in_window"] for row in rows), max(row["replay_excess"] for row in rows)))
+
+    os.makedirs(SCREENSHOT_FOLDER, exist_ok=True)
+    path = os.path.join(SCREENSHOT_FOLDER, "series_%s_%s.csv" % (name, MODE))
+    columns = ["press", "started", "step_cut", "owner", "server", "observer", "server_distance", "server_rise", "corrections", "in_window",
+               "moved_in_window", "largest_jump", "largest_error", "replay_excess", "end_error"]
+    with open(path, "w", encoding="utf-8") as table:
+        table.write(",".join(columns) + "\n")
+        for row in rows:
+            table.write(",".join(csv_cell(row[column]) for column in columns) + "\n")
+    report.info("%s series: every press is in %s" % (name, path.replace("\\", "/")))
+
+
+def series_with_loss(report, what, label):
+    """The series on a clean network and then with lag and evenly spread loss."""
+    yield from start_play(report)
+    first = client_worlds()[0]
+
+    rows = yield from movement_series(report, "clean %s" % label, CLEAN_SERIES_DASHES, what)
+    report_series(report, "clean_%s" % label, rows)
+
+    yield from make_network_bad(report, first, BAD_LOSS_PERCENT)
+    rows = yield from movement_series(report, "bad %s" % label, BAD_SERIES_DASHES, what)
+    report_series(report, "bad_%s" % label, rows)
+
+
+def scenario_series(report):
+    yield from series_with_loss(report, DASH, "dash")
+
+
+def scenario_jumps(report):
+    yield from series_with_loss(report, JUMP, "jump")
+
+
+def series_with_bursts(report, what, label, running=False):
+    """The series with lag and with packet loss in bursts instead of loss spread evenly."""
+    yield from start_play(report)
+    first = client_worlds()[0]
+    yield from make_network_bad(report, first, bursts=True)
+    bursts = log_lines_after("simulating packet loss burst")
+    report.check("the burst command reaches the client's net driver", len(bursts) >= 4, "bursts so far: %d" % len(bursts))
+
+    rows = yield from movement_series(report, "bursts %s" % label, BAD_SERIES_DASHES, what, running)
+    report_series(report, "bursts_%s" % label, rows)
+
+
+def scenario_bursts(report):
+    yield from series_with_bursts(report, DASH, "dash")
+
+
+def scenario_run_bursts(report):
+    yield from series_with_bursts(report, DASH, "running_dash", running=True)
+
+
+def scenario_jump_bursts(report):
+    yield from series_with_bursts(report, JUMP, "jump")
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Refusal: the server rejects the activation the client has already predicted (the engine's own test switch)
+# ----------------------------------------------------------------------------------------------------------------------
+
+REFUSED_DASHES = 5
+
+# A refusal on a clean network comes within about two frames, so the client gets no further than this is meant to notice.
+REFUSED_DASH_LEAST_DISTANCE = 8.0
+
+
+def refused_dash(report):
+    """One dash the server refuses. Returns how far the client's character got (cm) and when it was back (ms after the press)."""
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until_dash_is_ready(mine, on_server)
+    # The server will answer the next activation request from any client with "failed".
+    unreal.SystemLibrary.execute_console_command(server_world(), "AbilitySystem.DenyClientActivations 1")
+
+    start = mine.get_actor_location()
+    server_start = on_server.get_actor_location()
+    yield from face_lane(first)
+    pressed_at = time.monotonic()
+    press(first, "Q")
+    farthest = 0.0
+    back_after = None
+    trace = []
+    while time.monotonic() - pressed_at < 3.0:
+        if time.monotonic() - pressed_at > 0.1:
+            release(first, "Q")
+        away = distance_2d(mine.get_actor_location(), start)
+        farthest = max(farthest, away)
+        # "Back" is the last return to the place the server never let the character leave.
+        if away > 5.0:
+            back_after = None
+        elif farthest > REFUSED_DASH_LEAST_DISTANCE and back_after is None:
+            back_after = (time.monotonic() - pressed_at) * 1000.0
+        trace.append("%.0f:%.0f" % ((time.monotonic() - pressed_at) * 1000.0, away))
+        yield
+
+    return dict(farthest=farthest, back_after=back_after, trace=trace,
+                server_moved=distance_2d(server_start, on_server.get_actor_location()),
+                left_behind=has_tag(mine, "Cooldown.Dash") or has_tag(on_server, "Cooldown.Dash") or attribute_value(mine, "Stamina") < 99.0)
+
+
+def refused_series(report, name, count):
+    rows = []
+    for _ in range(count):
+        rows.append((yield from refused_dash(report)))
+    report.check("%s refusal: the server never moves the character" % name, all(row["server_moved"] < SAME_PLACE_CM for row in rows))
+    report.check("%s refusal: the client always starts the dash and always comes back" % name,
+                 all(row["farthest"] > REFUSED_DASH_LEAST_DISTANCE and row["back_after"] is not None for row in rows),
+                 "farthest: %s" % [round(row["farthest"]) for row in rows])
+    # One dash frame by frame, "milliseconds after the press : centimetres from the start", until it is back for good.
+    first_row = rows[0]
+    last_frame = next((index for index, point in enumerate(first_row["trace"])
+                       if first_row["back_after"] is not None and float(point.split(":")[0]) > first_row["back_after"]), len(first_row["trace"]))
+    report.info("%s refusal: first dash frame by frame (ms:cm): %s" % (name, " ".join(first_row["trace"][:last_frame + 1])))
+    report.check("%s refusal: no cost and no cooldown are left on either side" % name, not any(row["left_behind"] for row in rows))
+    report.info("%s refusal: the client got %s before the refusal arrived"
+                % (name, describe([row["farthest"] for row in rows], "cm")))
+    report.info("%s refusal: the client was back where the server holds it %s after the key press"
+                % (name, describe([row["back_after"] for row in rows if row["back_after"] is not None], "ms")))
+
+
+def scenario_refusal(report):
+    yield from start_play(report)
+    first = client_worlds()[0]
+    yield from refused_series(report, "clean", REFUSED_DASHES)
+
+    # Lag only: with loss on top, a refusal could not be told apart from a lost activation.
+    yield from make_network_bad(report, first)
+    yield from refused_series(report, "lagging", REFUSED_DASHES)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Replay: the server corrects every move although nothing is wrong (the engine's own test switch). The client then
+# replays the whole dash again and again and must end every replay exactly where it already stood.
+# ----------------------------------------------------------------------------------------------------------------------
+
+REPLAYED_DASHES = 20
+
+
+def scenario_replay(report):
+    yield from start_play(report)
+    first = client_worlds()[0]
+    # Lag only: it keeps many unanswered moves to replay, and without loss there are no real errors.
+    yield from make_network_bad(report, first)
+    unreal.SystemLibrary.execute_console_command(server_world(), "p.NetForceClientAdjustmentPercent 1")
+    rows = yield from movement_series(report, "replay dash", REPLAYED_DASHES, DASH, running=True)
+    unreal.SystemLibrary.execute_console_command(server_world(), "p.NetForceClientAdjustmentPercent 0")
+    report_series(report, "replay_dash", rows)
+    report.check("replay: corrections did arrive during every dash", all(row["in_window"] > 5 for row in rows))
+    report.check("replay: a correction without an error does not move the character", all(row["largest_jump"] < SAME_PLACE_CM for row in rows),
+                 "largest jumps: %s cm" % [round(row["largest_jump"]) for row in rows])
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Outage: the connection is lost at the key press and comes back during the dash or after it. The server then makes up for
+# a limited part of the way at once and goes on together with the client ("after" mode).
+# ----------------------------------------------------------------------------------------------------------------------
+
+DASHES_PER_OUTAGE = 4
+
+# (how long nothing gets through, how much of the way the server may make up for), seconds. 1.0 is the character's default
+# and covers a whole dash; 0.5 shows what a tighter limit costs the player.
+OUTAGES = [(0.3, 1.0), (0.7, 1.0), (1.3, 1.0), (0.7, 0.5), (1.3, 0.5)]
+
+
+def outage_dash(outage):
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until_dash_is_ready(mine, on_server)
+    corrections_before = len(corrections())
+    lines_before = len(measurement_lines("Activation"))
+    yield from let_frames_settle()
+    yield from face_lane(first)
+    unreal.SystemLibrary.execute_console_command(first, "net pktlossburst=%d" % (outage * 1000.0))
+    start = on_server.get_actor_location().x
+    press(first, "Q")
+    pressed_at = time.monotonic()
+    steps = []
+    trace = []
+    last = mine.get_actor_location().x
+    while time.monotonic() - pressed_at < outage + 2.5:
+        if time.monotonic() - pressed_at > 0.1:
+            release(first, "Q")
+        yield
+        now = mine.get_actor_location().x
+        # A frame of the dash is about 15 cm; anything that far back or that much longer is a step the player sees.
+        if now - last < -5.0 or now - last > 60.0:
+            steps.append(round(now - last))
+        last = now
+        if len(trace) <= (time.monotonic() - pressed_at) / 0.1:
+            trace.append("%.0f/%.0f" % (now - start, on_server.get_actor_location().x - start))
+    seen = [correction for correction in corrections()[corrections_before:] if correction["jump"] > MOVED_CM]
+    return dict(way=on_server.get_actor_location().x - start, end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
+                moving=len(seen), largest=max((correction["jump"] for correction in seen), default=0.0), steps=steps, trace=trace,
+                lines=measurement_lines("Activation")[lines_before:])
+
+
+def way_that_counts(activation_lines, limit):
+    """The rule of catching up: of the time by which the request was late, the server makes up for no more than the limit."""
+    late = float(re.search(r"came ([0-9]+) ms after the start", activation_lines[-1]).group(1)) / 1000.0
+    return DASH_DISTANCE * (1.0 - max(0.0, min(late, DASH_SECONDS) - limit) / DASH_SECONDS)
+
+
+def two_dashes_in_one_outage(report):
+    """The second press replaces a request the server has not heard of; the client must not go on paying for the first."""
+    first = client_worlds()[0]
+    mine, on_server, on_second = yield from lane_setup()
+    yield from wait_until_dash_is_ready(mine, on_server)
+    unreal.SystemLibrary.execute_console_command(first, "net pktlossburst=2800")
+    yield from hold(first, "Q", 0.1)
+    yield from wait_until(lambda: not has_tag(mine, "Cooldown.Dash"), 5.0, "the client's cooldown to end")
+    yield from hold(first, "Q", 0.1)
+    yield from wait_until_dash_is_ready(mine, on_server)
+    yield from wait_seconds(2.0)
+    stamina = [attribute_value(character, "Stamina") for character in (mine, on_server)]
+    report.check("outage with two dashes: the client pays for neither twice", stamina == [100.0, 100.0], "client, server: %s" % stamina)
+
+
+def scenario_outage(report):
+    if MODE != "after":
+        raise ValueError("only the dash of the after mode catches up: RunPieTest.bat outage after")
+    yield from start_play(report)
+    yield from make_network_bad(report, client_worlds()[0])
+    for outage, limit in OUTAGES:
+        name = "outage %.1f s, limit %.1f s" % (outage, limit)
+        unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime %.2f" % limit)
+        rows = []
+        for _ in range(DASHES_PER_OUTAGE):
+            rows.append((yield from outage_dash(outage)))
+        for row in rows:
+            report.info("%s: way on the server %.0f cm, corrections that moved the character %d, largest %.0f cm, steps %s; %s"
+                        % (name, row["way"], row["moving"], row["largest"], row["steps"], " | ".join(row["lines"])))
+        report.info("%s: first dash, client/server cm every 0.1 s: %s" % (name, " ".join(rows[0]["trace"])))
+        report.check("%s: at most one correction moves the character" % name, all(row["moving"] <= 1 for row in rows))
+        report.check("%s: the player sees at most one step" % name, all(len(row["steps"]) <= 1 for row in rows))
+        report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < SAME_PLACE_CM for row in rows))
+        report.check("%s: the way that counts is right" % name,
+                     all(abs(row["way"] - way_that_counts(row["lines"], limit)) < 40.0 for row in rows),
+                     "expected %s cm and a short slide" % [round(way_that_counts(row["lines"], limit)) for row in rows])
+    unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime -1")
+    yield from two_dashes_in_one_outage(report)
