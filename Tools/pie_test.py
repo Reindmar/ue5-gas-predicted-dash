@@ -33,8 +33,8 @@ import unreal
 PREFIX = "NetDemoTest: "
 ATTRIBUTE_SET = "/Script/OnlineThirdPerson.NetDemoAttributeSet"
 SCREENSHOT_FOLDER = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "PieTest")
-# Which of the two dashes is played: "before" (stock GAS) or "after" (the activation request also travels in moves).
-MODE = "after" if len(sys.argv) > 2 and sys.argv[2] == "after" else "before"
+# Which of the two dashes is played: "before" (stock GAS) or "after" (the activation request travels in moves).
+MODE = "after" if "after" in sys.argv[2:] else "before"
 
 level_editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 
@@ -1293,6 +1293,30 @@ def scenario_outage(report):
     unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime -1")
 
 
-SCENARIOS = {"all": scenario_all, "badnet": scenario_bad_network, "series": scenario_series, "bursts": scenario_bursts, "runbursts": scenario_run_bursts,
-             "refusal": scenario_refusal, "replay": scenario_replay, "outage": scenario_outage, "jumps": scenario_jumps, "jumpbursts": scenario_jump_bursts}
-run(SCENARIOS[sys.argv[1] if len(sys.argv) > 1 else "all"])
+SCENARIOS = {
+    "all": scenario_all,
+    "badnet": scenario_bad_network,
+    "series": scenario_series,
+    "bursts": scenario_bursts,
+    "runbursts": scenario_run_bursts,
+    "outage": scenario_outage,
+    "replay": scenario_replay,
+    "refusal": scenario_refusal,
+    "jumps": scenario_jumps,
+    "jumpbursts": scenario_jump_bursts,
+}
+
+
+def main():
+    """Anything wrong before the first frame must also close the editor, or the .bat would wait for it forever."""
+    try:
+        name = sys.argv[1] if len(sys.argv) > 1 else "all"
+        if name not in SCENARIOS or sys.argv[2:] not in ([], ["after"]):
+            raise ValueError("unknown arguments %s; see RunPieTest.bat" % sys.argv[1:])
+        run(SCENARIOS[name])
+    except Exception:
+        unreal.log_error(PREFIX + "RESULT FAIL  could not start: " + traceback.format_exc())
+        unreal.SystemLibrary.quit_editor()
+
+
+main()

@@ -15,6 +15,8 @@ rem Exit code 0 only when the run passed.
 setlocal
 set ENGINE=C:\Program Files\Epic Games\UE_5.8\Engine
 set LOG=%~dp0..\Saved\Logs\PieTest.log
+rem An old log must not pass for the result of a run that never started.
+if exist "%LOG%" del "%LOG%"
 "%ENGINE%\Binaries\Win64\UnrealEditor.exe" "%~dp0..\OnlineThirdPerson.uproject" -EnablePlugins=PythonScriptPlugin -unattended -nosplash -ExecCmds="py %~dp0pie_test.py %1 %2" -abslog="%LOG%"
 findstr /C:"NetDemoTest:" "%LOG%"
 findstr /C:"NetDemoTest: RESULT PASS" "%LOG%" >nul
