@@ -191,8 +191,8 @@ private:
 	/** Server: how much time the engine itself will simulate for a move that arrives now. */
 	float GetEngineStep(float MoveTimeStamp) const;
 
-	/** Server: how many seconds of this dash may be simulated at once. */
-	float GetCatchUpLimit(const FRootMotionSource& Source) const;
+	/** Server: how many seconds of a dash with this start may be simulated at once. */
+	float GetCatchUpLimit(const FRootMotionSource& Source, float StartTimeStamp) const;
 
 	/** Server: State.Sprinting follows what the character really does, so stamina effects do not depend on any ability RPC. */
 	void PublishSprintTag();

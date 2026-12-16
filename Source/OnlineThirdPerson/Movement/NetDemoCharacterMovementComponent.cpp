@@ -369,7 +369,7 @@ void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& So
 	// millisecond is left for it: 1.5 cm of a dash, within its tolerance.
 	constexpr float MinEngineTime = 0.001f;
 	const float MissedTime = FMath::Max(0.f, TimeSinceStart - MinEngineTime);
-	const float CatchUpTime = FMath::Min(MissedTime, GetCatchUpLimit(Source));
+	const float CatchUpTime = FMath::Min(MissedTime, GetCatchUpLimit(Source, StartTimeStamp));
 	UE_LOG(LogNetDemo, Log, TEXT("Activation: the request came %.0f ms after the start, catching up %.0f ms%s"),
 		TimeSinceStart * 1000.f, CatchUpTime * 1000.f, bEndedOnClient ? TEXT(", the client's dash is over") : TEXT(""));
 
@@ -412,7 +412,7 @@ float UNetDemoCharacterMovementComponent::GetEngineStep(float MoveTimeStamp) con
 	return bEngineSkipsMove ? 0.f : ServerData.GetServerMoveDeltaTime(MoveTimeStamp, CharacterOwner->GetActorTimeDilation());
 }
 
-float UNetDemoCharacterMovementComponent::GetCatchUpLimit(const FRootMotionSource& Source) const
+float UNetDemoCharacterMovementComponent::GetCatchUpLimit(const FRootMotionSource& Source, float StartTimeStamp) const
 {
 	const float ConsoleLimit = CVarMaxAbilityCatchUpTime.GetValueOnGameThread();
 	float Limit = ConsoleLimit >= 0.f ? ConsoleLimit : MaxAbilityCatchUpTime;
@@ -422,10 +422,12 @@ float UNetDemoCharacterMovementComponent::GetCatchUpLimit(const FRootMotionSourc
 	}
 
 	// No more than the silence the server itself has heard. Otherwise a modified client could send a single move from the
-	// future and be given the whole dash at once. Packets do not arrive evenly, hence the allowance.
+	// future and be given the whole dash at once. The part of the silence before the start has gone into walking. Packets do
+	// not arrive evenly, hence the allowance.
 	constexpr float ArrivalJitter = 0.1f;
 	const float SecondsOfSilence = static_cast<float>(GetWorld()->GetTimeSeconds() - LastAcceptedMoveSeconds);
-	return FMath::Min(Limit, SecondsOfSilence + ArrivalJitter);
+	const float SecondsBeforeStart = FMath::Max(0.f, StartTimeStamp - LastAcceptedMoveTimeStamp);
+	return FMath::Clamp(SecondsOfSilence - SecondsBeforeStart + ArrivalJitter, 0.f, Limit);
 }
 
 void UNetDemoCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags,
