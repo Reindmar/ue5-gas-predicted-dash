@@ -23,9 +23,10 @@ namespace NetDemoCorrections
 	/**
 	 * Owning client, before replaying a move that was recorded without root motion: ends the dash of the move before it.
 	 *
-	 * The engine puts back the root motion a move was recorded with, but does nothing for a move recorded without any
-	 * (FSavedMove_Character::PrepMoveFor, CharacterMovementComponent.cpp:13326), and it drops finished sources only outside
-	 * replays (PerformMovement, :2847). So every move made after the dash would be replayed at the speed of the dash.
+	 * The engine puts back the root motion a move was recorded with, but does nothing for a move recorded without any, unless
+	 * the correction itself carried root motion (FSavedMove_Character::PrepMoveFor, CharacterMovementComponent.cpp:13326), and
+	 * it drops finished sources only outside replays (PerformMovement, :2847). So every move made after the dash would be
+	 * replayed at the speed of the dash.
 	 */
 	void EndEarlierRootMotion(ACharacter& Character, const FSavedMove_Character& ReplayedMove);
 

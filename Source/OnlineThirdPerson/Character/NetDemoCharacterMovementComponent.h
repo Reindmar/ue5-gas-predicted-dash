@@ -157,7 +157,9 @@ private:
 	/**
 	 * Server: brings root motion that an ability has just started up to the client's, when the request came too late for the
 	 * engine's step to cover the time since the client started it. The source's clock is set to the client's, so both end
-	 * together; the way is made up for at most MaxAbilityCatchUpTime.
+	 * together; the way is made up for at most MaxAbilityCatchUpTime. If the client was silent for over 1.25 s and the dash
+	 * still runs, the engine gives the other moves of the same packet no time (VerifyClientTimeStamp,
+	 * CharacterMovementComponent.cpp:9401), and the server stays behind by those few moves until a correction.
 	 */
 	void CatchUpWithClient(FRootMotionSource& Source, float StartTimeStamp, float MoveTimeStamp);
 
@@ -212,6 +214,9 @@ private:
 
 	/** Owning client: world time after which packets stop repeating moves even without an answer. Zero: not repeating. */
 	double RepeatMovesUntilSeconds = 0.0;
+
+	/** Server: the time stamp of the last move accepted from the client. The engine's own record also takes rejected moves. */
+	float LastAcceptedMoveTimeStamp = 0.f;
 
 	/** The moves of the packet being written on the owning client or read on the server. */
 	FNetDemoNetworkMoveDataContainer PacketMoves;

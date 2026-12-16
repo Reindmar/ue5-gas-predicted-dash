@@ -13,8 +13,9 @@
  * client back; its own dash starts late and ends early, because the client reports the end of the dash when its own is over.
  * "After" (netdemo.Mode 1): the request rides in the character move that starts the dash and in the moves after it,
  * together with the client's time of the start, and the moves themselves are repeated while the dash lasts. Whatever
- * packet arrives first, the server starts the dash at that time and goes through the same moves. How this works is in
- * UNetDemoCharacterMovementComponent; the dash itself is the same in both modes.
+ * packet arrives first, the server starts the dash at that time and goes through the same moves; after a longer outage it
+ * makes up for a limited part of the way. How this works is in UNetDemoCharacterMovementComponent; the dash itself is the
+ * same in both modes.
  */
 UCLASS(Abstract)
 class UNetDemoAbility_Dash : public UNetDemoGameplayAbility

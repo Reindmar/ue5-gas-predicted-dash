@@ -204,10 +204,11 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 	const FNetDemoNetworkMoveData& Move = static_cast<const FNetDemoNetworkMoveData&>(MoveData);
 	const FNetDemoMoveAbilityRequest& Request = Move.AbilityRequest;
 	const FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
-	bool bTimeStampReset = false;
 
 	// A move the engine is about to drop as outdated must not start anything either.
-	if (Request.IsValid() && IsClientTimeStampValid(Move.TimeStamp, ServerData, bTimeStampReset))
+	bool bTimeStampReset = false;
+	const bool bMoveAccepted = IsClientTimeStampValid(Move.TimeStamp, ServerData, bTimeStampReset);
+	if (bMoveAccepted && Request.IsValid())
 	{
 		// The step of this move covers all the time since the last move the server has. When the ability started inside it,
 		// the part before the start is simulated first, on its own; otherwise lost walking moves would be dashed through.
@@ -235,6 +236,10 @@ void UNetDemoCharacterMovementComponent::ServerMove_PerformMovement(const FChara
 			CatchUpWithClient(*Source, Request.StartTimeStamp, Move.TimeStamp);
 		}
 	}
+	if (bMoveAccepted)
+	{
+		LastAcceptedMoveTimeStamp = Move.TimeStamp;
+	}
 
 	Super::ServerMove_PerformMovement(MoveData);
 }
@@ -244,9 +249,9 @@ void UNetDemoCharacterMovementComponent::CatchUpWithClient(FRootMotionSource& So
 	FNetworkPredictionData_Server_Character& ServerData = *GetPredictionData_Server_Character();
 
 	// Every move since the start carries the request, so the start cannot lie before a move that came without it. Without
-	// this a modified client could name an earlier start and be given way for free. A start after the move is left over
-	// from before the client restarted its movement clock; then nothing is late.
-	const float TimeSinceStart = MoveTimeStamp - FMath::Max(StartTimeStamp, ServerData.LastReceivedClientTimeStamp);
+	// this a modified client could name an earlier start and be given way for free. When the client has restarted its movement
+	// clock in between, the difference is negative; that rare case is left to the engine's step.
+	const float TimeSinceStart = MoveTimeStamp - FMath::Max(StartTimeStamp, LastAcceptedMoveTimeStamp);
 	if (!(TimeSinceStart > 0.f))
 	{
 		return;
