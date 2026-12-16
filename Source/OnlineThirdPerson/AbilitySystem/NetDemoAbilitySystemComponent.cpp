@@ -6,7 +6,7 @@
 
 namespace
 {
-	/** The prediction key of the activation in progress; input events of an active ability are filed under it. */
+	/** The prediction key of the activation in progress. */
 	FPredictionKey GetActivationPredictionKey(const FGameplayAbilitySpec& Spec)
 	{
 		const UGameplayAbility* Instance = Spec.GetPrimaryInstance();
@@ -18,8 +18,6 @@ UNetDemoAbilitySystemComponent::FOnAbilityActivatedByInput UNetDemoAbilitySystem
 
 UNetDemoAbilitySystemComponent::UNetDemoAbilitySystemComponent()
 {
-	SetIsReplicatedByDefault(true);
-
 	// Mixed: full gameplay effects replicate to the owning client only, everyone else gets just the tags.
 	// Other clients never need effect durations or modifiers, so traffic does not grow with the number of players.
 	ReplicationMode = EGameplayEffectReplicationMode::Mixed;
@@ -36,13 +34,7 @@ void UNetDemoAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& 
 		}
 
 		Spec.InputPressed = true;
-		if (Spec.IsActive())
-		{
-			// An already running ability may be waiting for this press (WaitInputPress); the task forwards it to the server.
-			AbilitySpecInputPressed(Spec);
-			InvokeReplicatedEvent(EAbilityGenericReplicatedEvent::InputPressed, Spec.Handle, GetActivationPredictionKey(Spec));
-		}
-		else
+		if (!Spec.IsActive())
 		{
 			ActivateFromInput(Spec, InputTag);
 		}
@@ -62,9 +54,8 @@ void UNetDemoAbilitySystemComponent::AbilityInputTagReleased(const FGameplayTag&
 		Spec.InputPressed = false;
 		if (Spec.IsActive())
 		{
-			// A held ability hears about the release in InputReleased, a WaitInputRelease task through this event.
+			// A held ability ends here: the sprint.
 			AbilitySpecInputReleased(Spec);
-			InvokeReplicatedEvent(EAbilityGenericReplicatedEvent::InputReleased, Spec.Handle, GetActivationPredictionKey(Spec));
 		}
 	}
 }
