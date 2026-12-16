@@ -5,6 +5,7 @@
 
 class FNetDemoHudCanvas;
 class UFont;
+class UNetDemoFilmingControls;
 
 /**
  * Lays out what the project shows on screen: the story of the dash for somebody who has never worked on networking, and the
@@ -36,6 +37,9 @@ private:
 	/** How many dashes of each mode the server has pulled back since the session began. */
 	void DrawTally(FNetDemoHudCanvas& HudCanvas) const;
 
+	/** The keys that matter for the demonstration. */
+	void DrawKeys(FNetDemoHudCanvas& HudCanvas) const;
+
 	void DrawTimeline(FNetDemoHudCanvas& HudCanvas) const;
 	void DrawOwnCharacter(FNetDemoHudCanvas& HudCanvas) const;
 	void DrawOtherCharacters(FNetDemoHudCanvas& HudCanvas);
@@ -43,4 +47,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<const UFont> Typeface;
+
+	/** The HUD is the one actor that exists on each client for its own player only, so the demonstration's keys live on it. */
+	UPROPERTY(VisibleAnywhere, Category = "Filming")
+	TObjectPtr<UNetDemoFilmingControls> FilmingControls;
 };

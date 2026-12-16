@@ -132,6 +132,16 @@ ABILITY_INPUT_TAGS = {
 }
 
 
+# The keys of the demonstration itself, in a mapping context of their own: (action, key, property of the HUD's filming controls).
+FILMING_KEYS = [
+    ("IA_Filming_ToggleMode", "M", "toggle_mode_action"),
+    ("IA_Filming_GoodNetwork", "One", "good_network_action"),
+    ("IA_Filming_RandomLoss", "Two", "random_loss_action"),
+    ("IA_Filming_LossBursts", "Three", "loss_bursts_action"),
+    ("IA_Filming_DropConnection", "B", "drop_connection_action"),
+]
+
+
 def make_modifier(kind, outer):
     if kind == "swizzle":
         return unreal.new_object(unreal.InputModifierSwizzleAxis, outer)
@@ -142,17 +152,17 @@ def make_modifier(kind, outer):
     return modifier
 
 
-def create_input():
-    actions = {}
-    for name, value_type in INPUT_ACTIONS.items():
-        action = load_or_create(name, INPUT_FOLDER, unreal.InputAction, unreal.InputAction_Factory())
-        action.set_editor_property("value_type", value_type)
-        assets.save_loaded_asset(action, False)
-        actions[name] = action
+def create_input_action(name, value_type):
+    action = load_or_create(name, INPUT_FOLDER, unreal.InputAction, unreal.InputAction_Factory())
+    action.set_editor_property("value_type", value_type)
+    assets.save_loaded_asset(action, False)
+    return action
 
-    mapping_context = load_or_create("IMC_NetDemo", INPUT_FOLDER, unreal.InputMappingContext, unreal.InputMappingContext_Factory())
+
+def create_mapping_context(name, actions, key_mappings):
+    mapping_context = load_or_create(name, INPUT_FOLDER, unreal.InputMappingContext, unreal.InputMappingContext_Factory())
     mappings = []
-    for action_name, key_name, modifier_kinds in KEY_MAPPINGS:
+    for action_name, key_name, modifier_kinds in key_mappings:
         mapping = unreal.EnhancedActionKeyMapping()
         mapping.set_editor_property("action", actions[action_name])
         mapping.set_editor_property("key", key(key_name))
@@ -162,6 +172,12 @@ def create_input():
     mapping_data.set_editor_property("mappings", mappings)
     mapping_context.set_editor_property("default_key_mappings", mapping_data)
     assets.save_loaded_asset(mapping_context, False)
+    return mapping_context
+
+
+def create_input():
+    actions = {name: create_input_action(name, value_type) for name, value_type in INPUT_ACTIONS.items()}
+    mapping_context = create_mapping_context("IMC_NetDemo", actions, KEY_MAPPINGS)
 
     input_config = load_or_create_data_asset("DA_InputConfig", INPUT_FOLDER, unreal.NetDemoInputConfig)
     entries = []
@@ -173,7 +189,7 @@ def create_input():
     input_config.set_editor_property("ability_input_actions", entries)
     assets.save_loaded_asset(input_config, False)
 
-    log("input: %d actions, %d key mappings" % (len(actions), len(mappings)))
+    log("input: %d actions, %d key mappings" % (len(actions), len(KEY_MAPPINGS)))
     return actions, mapping_context, input_config
 
 
@@ -512,11 +528,24 @@ def create_character(actions, mapping_context, input_config, ability_set):
     return blueprint.generated_class()
 
 
-def create_game_mode(character_class):
+def create_hud():
+    actions = {name: create_input_action(name, unreal.InputActionValueType.BOOLEAN) for name, _, _ in FILMING_KEYS}
+    mapping_context = create_mapping_context("IMC_Filming", actions, [(name, key_name, []) for name, key_name, _ in FILMING_KEYS])
+
+    blueprint = load_or_create_blueprint("BP_NetDemoHUD", GAME_FOLDER, unreal.NetDemoHUD)
+    controls = defaults_of(blueprint).get_editor_property("filming_controls")
+    controls.set_editor_property("input_mapping", mapping_context)
+    for action_name, _, property_name in FILMING_KEYS:
+        controls.set_editor_property(property_name, actions[action_name])
+    finish_blueprint(blueprint)
+    return blueprint.generated_class()
+
+
+def create_game_mode(character_class, hud_class):
     blueprint = load_or_create_blueprint("BP_NetDemoGameMode", GAME_FOLDER, unreal.GameModeBase)
     defaults = defaults_of(blueprint)
     defaults.set_editor_property("default_pawn_class", character_class)
-    defaults.set_editor_property("hud_class", unreal.NetDemoHUD)
+    defaults.set_editor_property("hud_class", hud_class)
     finish_blueprint(blueprint)
     return blueprint.generated_class()
 
@@ -609,7 +638,7 @@ def main():
     ability_classes = create_abilities(effect_classes, create_montages())
     ability_set = create_ability_set(ability_classes, effect_classes)
     character_class = create_character(actions, mapping_context, input_config, ability_set)
-    create_game_mode(character_class)
+    create_game_mode(character_class, create_hud())
     create_map()
     report_leftovers()
     log("done")

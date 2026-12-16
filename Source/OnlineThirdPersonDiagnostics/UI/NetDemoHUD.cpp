@@ -6,6 +6,7 @@
 #include "Engine/Font.h"
 #include "Engine/NetConnection.h"
 #include "EngineUtils.h"
+#include "Filming/NetDemoFilmingControls.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Measurement/NetDemoCorrectionHistory.h"
@@ -36,6 +37,8 @@ ANetDemoHUD::ANetDemoHUD()
 {
 	static const ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto"));
 	Typeface = Roboto.Object;
+
+	FilmingControls = CreateDefaultSubobject<UNetDemoFilmingControls>(TEXT("FilmingControls"));
 }
 
 void ANetDemoHUD::DrawHUD()
@@ -56,6 +59,7 @@ void ANetDemoHUD::DrawHUD()
 	DrawCorrections(HudCanvas);
 	DrawConnectionLost(HudCanvas);
 	DrawTally(HudCanvas);
+	DrawKeys(HudCanvas);
 	DrawTimeline(HudCanvas);
 	DrawOwnCharacter(HudCanvas);
 }
@@ -95,7 +99,10 @@ FString ANetDemoHUD::DescribeNetwork() const
 	}
 #endif
 	const float RoundTrip = FMath::GridSnap(PlayerState->GetPingInMilliseconds(), 10.f);
-	return FString::Printf(TEXT("Network: \u2248%.0f ms round trip \u00B7 %.0f%% packets lost"), RoundTrip, LossPercent);
+	const FString Loss = FilmingControls->GetNetworkPreset() == ENetDemoNetworkPreset::LossBursts
+		? FString(TEXT("all packets lost for a moment, twice a second"))
+		: FString::Printf(TEXT("%.0f%% packets lost"), LossPercent);
+	return FString::Printf(TEXT("Network: \u2248%.0f ms round trip \u00B7 %s"), RoundTrip, *Loss);
 }
 
 void ANetDemoHUD::DrawCorrections(FNetDemoHudCanvas& HudCanvas) const
@@ -164,6 +171,14 @@ void ANetDemoHUD::DrawTally(FNetDemoHudCanvas& HudCanvas) const
 	const FNetDemoHudSpan Separator{ TEXT("  \u00B7  "), NetDemoHudColors::Dim };
 	HudCanvas.DrawCaption({ { { Title, Describe(false), Separator, Describe(true) }, HudCanvas.MakeFont(TallyFont, true) } },
 		{ FVector2D(HudCanvas.GetWidth() * 0.5, HudCanvas.GetHeight() - HudCanvas.Scaled(Margin + HintHeight)), FVector2D(0.5, 1.0) });
+}
+
+void ANetDemoHUD::DrawKeys(FNetDemoHudCanvas& HudCanvas) const
+{
+	const FNetDemoHudSpan Keys{
+		TEXT("Q dash \u00B7 Space jump \u00B7 M before/after \u00B7 1 2 3 network \u00B7 B drop connection"), NetDemoHudColors::Dim };
+	HudCanvas.DrawCaption({ { { Keys }, HudCanvas.MakeFont(SmallFont) } },
+		{ FVector2D(HudCanvas.GetWidth() * 0.5, HudCanvas.GetHeight() - HudCanvas.Scaled(Margin)), FVector2D(0.5, 1.0) });
 }
 
 void ANetDemoHUD::DrawTimeline(FNetDemoHudCanvas& HudCanvas) const
