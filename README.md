@@ -75,9 +75,15 @@ The engine tolerates 1.7 cm of error. At 1500 cm/s that is about one millisecond
   | 0.7 s | 0.5 s | 1336-1354 cm | one, 168-178 cm |
   | 1.3 s, longer than the dash | 0.5 s | 761 cm | one, 752-757 cm |
 
+  While nothing arrives, the engine walks the silent client's character on by itself, every 0.25 s for at most a second. A dash
+  pressed on the run would then count that time twice, as walking and as dash, and end 38-147 cm too far after an outage of
+  0.7 s. So the server first goes back to where that walk began and repeats it only up to the start of the dash. Dashes pressed
+  0.2 and 0.4 s into such an outage are no longer corrected (`RunPieTest.bat runoutage after`).
+
   The client names the start, so the server does not take its word for it. The start cannot lie before the last move that came
-  without the request, and the server makes up for no more time than it has heard nothing by its own clock,
-  plus 0.1 s because packets arrive unevenly. Beyond that 0.1 s a modified client gains only what silence would give it.
+  without the request. The walk up to the start and the dash together take no more time than the server has heard nothing by
+  its own clock, plus 0.1 s because packets arrive unevenly. Beyond that 0.1 s a modified client gains only what silence would
+  give it.
 
 - **A replay repeats the moves as they were made**, in both modes. After a correction the client replays its unanswered moves, and three
   details of the engine made that jump further than the mistake it corrected. They are worked around in the project's movement
@@ -148,6 +154,7 @@ the corrected move was made between the key press and 0.3 s after the end of the
 | `RunPieTest.bat runbursts after` | the same bursts, dashing while running |
 | `RunPieTest.bat replay` | forced corrections without an error: the replay must not shift the character |
 | `RunPieTest.bat outage after` | the connection is lost at the key press for 0.3, 0.7 and 1.3 s |
+| `RunPieTest.bat runoutage after` | the same for 0.7 s on the run, with the dash pressed 0.2 and 0.4 s into it |
 | `RunPieTest.bat refusal` | the server refuses the dash |
 
 Without the word `after` the stock dash is measured. Close the editor first. The scripts expect the engine in
@@ -159,9 +166,11 @@ Without the word `after` the stock dash is measured. Close the editor first. The
   the dash ends, the server covers the gap with one long step and a correction is possible.
 - With a short ping the server answers the last move of the dash before the character has stopped, and the repeats end there. A
   packet lost in the last 80 ms of sliding can then cost a correction of a few centimetres.
-- Walking that is lost before the dash is made up for only within the engine's own step, 0.22 s. After 0.25 s without moves the
-  engine also keeps the character walking on the server by itself, so after an outage in full run the start of the dash differs,
-  and the caught-up dash comes on top of that walk.
+- Walking that is lost before the dash is made up for only within the engine's own step, 0.22 s. For longer gaps the
+  server repeats the walk with the last input it knows, so a turn made during the outage is corrected. In the air it does not
+  go back at all, and the dash comes on top of the way the engine has already moved the character.
+- Going back undoes up to a second of walking that the other players have already seen. A client that goes silent on purpose can
+  use this only by paying for a dash.
 - After more than 1.25 s of silence the engine gives the remaining moves of the first packet no time. If a dash is still running
   then, the server stays up to 80 ms behind until a correction.
 - A jump can still be longer than the error it corrects: by up to 8 cm on a dash in the "before" mode, and by up to 24 cm in
