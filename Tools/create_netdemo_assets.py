@@ -7,6 +7,8 @@ Safe to run again: an asset that already exists is opened and every value listed
 so this file is the readable description of what the binary assets contain. Values changed in the editor are overwritten
 by the next run unless they are copied into the tables first. Assets that are no longer in the tables are reported, not deleted.
 """
+import math
+
 import unreal
 
 ROOT = "/Game/NetDemo"
@@ -298,6 +300,12 @@ def create_effect(name, duration, period=0.0, modifiers=(), grants=(), ongoing_r
     return blueprint.generated_class()
 
 
+def create_effects():
+    effect_classes = {name: create_effect(name, **definition) for name, definition in EFFECTS.items()}
+    log("effects: %d" % len(effect_classes))
+    return effect_classes
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Montages: made from animations of the Third Person template content, which is not part of this repository
 # ----------------------------------------------------------------------------------------------------------------------
@@ -323,12 +331,6 @@ def create_montages():
         assets.save_loaded_asset(montages[name], False)
         log("montage %s: %.2f s" % (name, montages[name].get_play_length()))
     return montages
-
-
-def create_effects():
-    effect_classes = {name: create_effect(name, **definition) for name, definition in EFFECTS.items()}
-    log("effects: %d" % len(effect_classes))
-    return effect_classes
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -539,8 +541,6 @@ BLOCKS = [
 
 
 def create_map():
-    import math
-
     level_editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 

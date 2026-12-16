@@ -149,15 +149,25 @@ def has_tag(character, tag_name):
     return ability_system.get_gameplay_tag_count(tag) > 0
 
 
+def wait_for_stamina(on_server):
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+
+
+def wait_until_dash_is_ready(mine, on_server):
+    """The client keeps its cooldown longer than the server on a bad network; a press made too early would not start."""
+    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
+                          25.0, "stamina to refill and the cooldown to end")
+
+
 def distance_2d(a, b):
     return math.hypot(a.x - b.x, a.y - b.y)
 
 
 def log_file_path():
     """The log this editor writes: the one named on the command line, or the project's default."""
-    match = re.search(r'-abslog="?([^" ]+)', unreal.SystemLibrary.get_command_line(), re.IGNORECASE)
+    match = re.search(r'-abslog=(?:"([^"]+)"|(\S+))', unreal.SystemLibrary.get_command_line(), re.IGNORECASE)
     if match:
-        return match.group(1)
+        return match.group(1) or match.group(2)
     return os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_log_dir()), "OnlineThirdPerson.log")
 
 
@@ -203,6 +213,9 @@ MOVED_CM = 0.5
 DASH_WINDOW_TAIL_SECONDS = 0.3
 
 
+# Two positions closer than this are the same place: the engine itself tolerates 1.7 cm between client and server.
+SAME_PLACE_CM = 5.0
+
 # How long to wait for all machines to agree after something changed. Longer when the network is made bad.
 settle_seconds = 0.5
 
@@ -220,6 +233,13 @@ def place(client_world, x, y, yaw):
     yield from settle()
 
 
+# The bad network of every scenario: the lag always, the loss either at random or in bursts. Both lose about 10% of packets.
+BAD_LAG_MILLISECONDS = 150
+BAD_LOSS_PERCENT = 10
+BURST_MILLISECONDS = 50
+BURST_PERIOD_SECONDS = 0.5
+
+
 def set_bad_network(client_world, lag_milliseconds, loss_percent):
     """Delays and drops this client's packets in both directions with the engine's own emulation commands."""
     global settle_seconds
@@ -234,6 +254,19 @@ def set_bad_network(client_world, lag_milliseconds, loss_percent):
 
 # Called once per editor frame while a scenario runs: the way to keep something going in the background of a scenario.
 frame_hooks = []
+
+
+def make_network_bad(report, client_world, loss_percent=0, bursts=False):
+    """Turns the emulation on for this client and waits until the ping shows it. The lag is the same in every scenario."""
+    set_bad_network(client_world, BAD_LAG_MILLISECONDS, loss_percent)
+    loss = "%d%% loss each way" % loss_percent
+    if bursts:
+        start_loss_bursts(client_world, BURST_MILLISECONDS, BURST_PERIOD_SECONDS)
+        loss = "no packets for %d ms out of every %.0f ms" % (BURST_MILLISECONDS, BURST_PERIOD_SECONDS * 1000.0)
+    yield from wait_seconds(4.0)
+    ping = ping_milliseconds(client_world)
+    report.info("first client: %d ms of lag each way, %s, measured ping %.0f ms" % (BAD_LAG_MILLISECONDS, loss, ping))
+    report.check("the emulation is on", ping > 1.5 * BAD_LAG_MILLISECONDS, "ping %.0f ms" % ping)
 
 
 def start_loss_bursts(client_world, burst_milliseconds, period_seconds):
@@ -403,8 +436,8 @@ def face_lane(client_world):
 def check_positions_agree(report, name, mine, on_server, on_second):
     owner_error = distance_2d(mine.get_actor_location(), on_server.get_actor_location())
     other_error = distance_2d(on_second.get_actor_location(), on_server.get_actor_location())
-    report.check("%s: owner and server agree on the final position" % name, owner_error < 5.0, "difference %.1f cm" % owner_error)
-    report.check("%s: the other client sees the same final position" % name, other_error < 5.0, "difference %.1f cm" % other_error)
+    report.check("%s: owner and server agree on the final position" % name, owner_error < SAME_PLACE_CM, "difference %.1f cm" % owner_error)
+    report.check("%s: the other client sees the same final position" % name, other_error < SAME_PLACE_CM, "difference %.1f cm" % other_error)
 
 
 def check_walking(report):
@@ -447,7 +480,7 @@ def check_dash(report):
     """Q with no movement input: a dash straight ahead that costs stamina and starts a cooldown."""
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    yield from wait_for_stamina(on_server)
 
     start = on_server.get_actor_location()
     yield from face_lane(first)
@@ -470,7 +503,7 @@ def check_dash(report):
     yield from hold(first, "Q", 0.1)
     yield from wait_seconds(0.5)
     moved = distance_2d(before_second_press, on_server.get_actor_location())
-    report.check("dash: pressing again during the cooldown does nothing", moved < 5.0, "moved %.0f cm" % moved)
+    report.check("dash: pressing again during the cooldown does nothing", moved < SAME_PLACE_CM, "moved %.0f cm" % moved)
 
     yield from wait_seconds(1.5)
     report.check("dash: the cooldown ends on the server and on the owner",
@@ -503,7 +536,7 @@ def check_sprint(report):
     """Left Shift with W: faster movement that drains stamina on the server while it lasts."""
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    yield from wait_for_stamina(on_server)
 
     start = on_server.get_actor_location()
     press(first, "LeftShift")
@@ -531,7 +564,7 @@ def check_exhaustion(report):
     """Sprinting until stamina runs out: the server forbids sprinting for a while, whatever the client asks."""
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    yield from wait_for_stamina(on_server)
 
     press(first, "LeftShift")
     press(first, "W")
@@ -567,6 +600,12 @@ def copies_of_second_character():
     first, second = client_worlds()
     victim = local_character(second)
     return victim, same_character_in(server_world(), victim), same_character_in(first, victim)
+
+
+def has_respawned(client_world, old_character):
+    character = local_character(client_world)
+    return character is not None and character != old_character and player_id(character) is not None \
+        and attribute_value(character, "Health") == 100.0
 
 
 def face_to_face(distance):
@@ -612,7 +651,7 @@ def check_attack(report):
     report.check("attack: swinging does not stop a walking character", walked > 330.0, "moved %.0f cm in 0.8 s" % walked)
     yield from wait_seconds(1.0)
 
-    yield from wait_until(lambda: attribute_value(attacker_on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    yield from wait_for_stamina(attacker_on_server)
     start = attacker_on_server.get_actor_location()
     yield from hold(first, "LeftMouseButton", 0.1)
     yield from hold(first, "Q", 0.1)
@@ -639,15 +678,10 @@ def check_death_and_respawn(report):
     before = victim_on_server.get_actor_location()
     yield from hold(second, "W", 0.5)
     moved = distance_2d(before, victim_on_server.get_actor_location())
-    report.check("death: the dead character does not move", moved < 5.0, "moved %.0f cm" % moved)
+    report.check("death: the dead character does not move", moved < SAME_PLACE_CM, "moved %.0f cm" % moved)
     yield from screenshot(first, "death")
 
-    def respawned():
-        character = local_character(second)
-        return character is not None and character != victim and player_id(character) is not None \
-            and attribute_value(character, "Health") == 100.0
-
-    yield from wait_until(respawned, 8.0, "the dead player to get a new character")
+    yield from wait_until(lambda: has_respawned(second, victim), 8.0, "the dead player to get a new character")
     yield from wait_seconds(0.5)
     new_character = local_character(second)
     new_on_server = same_character_in(server_world(), new_character)
@@ -662,7 +696,7 @@ def check_death_and_respawn(report):
     walked = distance_2d(start, new_on_server.get_actor_location())
     report.check("respawn: the new character obeys input", walked > 300.0, "moved %.0f cm" % walked)
     error = distance_2d(new_character.get_actor_location(), new_on_server.get_actor_location())
-    report.check("respawn: owner and server agree on its position", error < 5.0, "difference %.1f cm" % error)
+    report.check("respawn: owner and server agree on its position", error < SAME_PLACE_CM, "difference %.1f cm" % error)
 
 
 def check_slow_shot(report):
@@ -691,7 +725,7 @@ def check_slow_shot(report):
     report.check("slow shot: speed returns when the effect ends", speeds == [500.0, 500.0] and not has_tag(victim_on_server, "State.Slowed"),
                  "speeds %s" % speeds)
     error = distance_2d(victim.get_actor_location(), victim_on_server.get_actor_location())
-    report.check("slow shot: the target's owner and the server agree on its position", error < 5.0, "difference %.1f cm" % error)
+    report.check("slow shot: the target's owner and the server agree on its position", error < SAME_PLACE_CM, "difference %.1f cm" % error)
 
 
 def check_stun_strike(report):
@@ -699,7 +733,7 @@ def check_stun_strike(report):
     first, second = client_worlds()
     yield from face_to_face(200.0)
     victim, victim_on_server, victim_on_first = copies_of_second_character()
-    yield from wait_until(lambda: attribute_value(victim_on_server, "Stamina") >= 99.0, 15.0, "the target's stamina to refill")
+    yield from wait_for_stamina(victim_on_server)
 
     yield from hold(first, "E", 0.1)
     yield from wait_seconds(0.3)
@@ -712,7 +746,7 @@ def check_stun_strike(report):
     yield from wait_seconds(0.5)
     release(second, "W")
     moved = distance_2d(start, victim_on_server.get_actor_location())
-    report.check("stun: the target can neither walk nor dash", moved < 5.0, "moved %.0f cm" % moved)
+    report.check("stun: the target can neither walk nor dash", moved < SAME_PLACE_CM, "moved %.0f cm" % moved)
     report.check("stun: the refused dash costs nothing", attribute_value(victim_on_server, "Stamina") >= 99.0
                  and not has_tag(victim_on_server, "Cooldown.Dash") and not has_tag(victim, "Cooldown.Dash"))
 
@@ -778,22 +812,13 @@ def scenario_all(report):
 # after every action all machines must agree again and nothing may stay stuck.
 # ----------------------------------------------------------------------------------------------------------------------
 
-BAD_LAG_MILLISECONDS = 150
-BAD_LOSS_PERCENT = 10
-
 
 def check_agreement(report, name, client_world):
-    """Owner, server and the other client must hold the client's character in the same place."""
+    """Owner, server and the other client must hold the client's character in the same place, once things have settled."""
     yield from settle()
-    server = server_world()
     mine = local_character(client_world)
-    on_server = same_character_in(server, mine)
     other_world = [world for world in client_worlds() if world != client_world][0]
-    on_other = same_character_in(other_world, mine)
-    owner_error = distance_2d(mine.get_actor_location(), on_server.get_actor_location())
-    other_error = distance_2d(on_other.get_actor_location(), on_server.get_actor_location())
-    report.check("%s: owner and server agree afterwards" % name, owner_error < 5.0, "difference %.1f cm" % owner_error)
-    report.check("%s: the other client agrees afterwards" % name, other_error < 5.0, "difference %.1f cm" % other_error)
+    check_positions_agree(report, name, mine, same_character_in(server_world(), mine), same_character_in(other_world, mine))
 
 
 def corrections():
@@ -815,7 +840,7 @@ def bad_network_dashes(report, count):
     jumps = []
     for index in range(count):
         mine, on_server, on_second = yield from lane_setup()
-        yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+        yield from wait_for_stamina(on_server)
         start = on_server.get_actor_location()
         # Corrections are counted from here, so those caused by moving the character to the lane are left out.
         corrections_before = len(corrections())
@@ -850,7 +875,7 @@ def bad_network_dashes(report, count):
 def bad_network_sprint(report):
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    yield from wait_for_stamina(on_server)
     press(first, "LeftShift")
     press(first, "W")
     yield from wait_until(lambda: has_tag(on_server, "State.Exhausted"), 10.0, "the server to declare exhaustion")
@@ -860,7 +885,7 @@ def bad_network_sprint(report):
     release(first, "LeftShift")
     yield from check_agreement(report, "sprint through exhaustion", first)
     report.check("sprint: no sprinting tag left behind", not has_tag(on_server, "State.Sprinting"))
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0, 15.0, "stamina to refill")
+    yield from wait_for_stamina(on_server)
     yield from settle()
     owner_stamina = attribute_value(mine, "Stamina")
     report.check("sprint: the owner ends with the server's stamina", owner_stamina >= 99.0, "stamina %.1f" % owner_stamina)
@@ -916,12 +941,7 @@ def bad_network_death(report):
         yield from wait_seconds(1.0)
     report.check("death: the lagging client's character dies on the server", has_tag(old_on_server, "State.Dead"))
 
-    def respawned():
-        character = local_character(first)
-        return character is not None and character != old_character and player_id(character) is not None \
-            and attribute_value(character, "Health") == 100.0
-
-    yield from wait_until(respawned, 10.0, "the lagging client to get a new character")
+    yield from wait_until(lambda: has_respawned(first, old_character), 10.0, "the lagging client to get a new character")
     yield from settle()
     new_on_server = same_character_in(server_world(), local_character(first))
     start = new_on_server.get_actor_location()
@@ -934,12 +954,7 @@ def bad_network_death(report):
 def scenario_bad_network(report):
     yield from start_play(report)
     first = client_worlds()[0]
-    set_bad_network(first, BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT)
-    yield from wait_seconds(4.0)
-    ping = ping_milliseconds(first)
-    report.info("first client: %d ms of lag each way, %d%% loss each way, measured ping %.0f ms"
-                % (BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT, ping))
-    report.check("the emulation is on", ping > 1.5 * BAD_LAG_MILLISECONDS, "ping %.0f ms" % ping)
+    yield from make_network_bad(report, first, BAD_LOSS_PERCENT)
 
     yield from bad_network_dashes(report, 8)
     yield from bad_network_sprint(report)
@@ -970,9 +985,7 @@ def movement_series(report, name, count, key, movement, running=False):
     pauses = random.Random(1)
     for index in range(count):
         mine, on_server, on_second = yield from lane_setup()
-        # The client keeps its cooldown longer than the server on a bad network; a press made too early would not start.
-        yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
-                              20.0, "stamina to refill and the cooldown to end")
+        yield from wait_until_dash_is_ready(mine, on_server)
         start = on_server.get_actor_location()
         corrections_before = len(corrections())
         records_before = len(stopwatch_records(movement))
@@ -1008,7 +1021,7 @@ def movement_series(report, name, count, key, movement, running=False):
             server_rise=highest - start.z,
             # Off the lane the character meets walls and the edge of the map, and the row measures them instead of the network.
             end=on_server.get_actor_location(),
-            on_lane=abs(on_server.get_actor_location().z - start.z) < 5.0 and abs(on_server.get_actor_location().y - LANE_START[1]) < 60.0,
+            on_lane=abs(on_server.get_actor_location().z - start.z) < SAME_PLACE_CM and abs(on_server.get_actor_location().y - LANE_START[1]) < 60.0,
             end_error=distance_2d(mine.get_actor_location(), on_server.get_actor_location()),
             corrections=len(seen),
             in_window=len(in_window),
@@ -1025,7 +1038,7 @@ def movement_series(report, name, count, key, movement, running=False):
             server=stopwatch_mark(records[-1], "server") if records else None,
             observer=stopwatch_mark(records[-1], "observer") if records else None))
     report.check("%s series: after every press owner and server agree again" % name,
-                 all(row["end_error"] < 5.0 for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
+                 all(row["end_error"] < SAME_PLACE_CM for row in rows), "largest difference %.1f cm" % max(row["end_error"] for row in rows))
     # Without the key press in the record the window is unknown and the row would count no corrections in it.
     report.check("%s series: the stopwatch timed every press" % name, all(row["timed"] for row in rows))
     report.check("%s series: the character never left the lane" % name, all(row["on_lane"] for row in rows),
@@ -1084,10 +1097,7 @@ def series_with_loss(report, key, movement, label):
     rows = yield from movement_series(report, "clean %s" % label, CLEAN_SERIES_DASHES, key, movement)
     report_series(report, "clean_%s" % label, rows)
 
-    set_bad_network(first, BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT)
-    yield from wait_seconds(4.0)
-    report.info("first client: %d ms of lag each way, %d%% loss each way, measured ping %.0f ms"
-                % (BAD_LAG_MILLISECONDS, BAD_LOSS_PERCENT, ping_milliseconds(first)))
+    yield from make_network_bad(report, first, BAD_LOSS_PERCENT)
     rows = yield from movement_series(report, "bad %s" % label, BAD_SERIES_DASHES, key, movement)
     report_series(report, "bad_%s" % label, rows)
 
@@ -1100,22 +1110,13 @@ def scenario_jumps(report):
     yield from series_with_loss(report, "SpaceBar", "LeftGround", "jump")
 
 
-# Loss in bursts: a starting point for the numbers, 50 ms without packets out of every 500 ms (10% of the time).
-BURST_MILLISECONDS = 50
-BURST_PERIOD_SECONDS = 0.5
-
-
 def series_with_bursts(report, key, movement, label, running=False):
     """The series with lag and with packet loss in bursts instead of loss spread evenly."""
     yield from start_play(report)
     first = client_worlds()[0]
-    set_bad_network(first, BAD_LAG_MILLISECONDS, 0)
-    start_loss_bursts(first, BURST_MILLISECONDS, BURST_PERIOD_SECONDS)
-    yield from wait_seconds(4.0)
+    yield from make_network_bad(report, first, bursts=True)
     bursts = log_lines_after("simulating packet loss burst")
     report.check("the burst command reaches the client's net driver", len(bursts) >= 4, "bursts so far: %d" % len(bursts))
-    report.info("first client: %d ms of lag each way, no packets for %d ms out of every %.0f ms, measured ping %.0f ms"
-                % (BAD_LAG_MILLISECONDS, BURST_MILLISECONDS, BURST_PERIOD_SECONDS * 1000.0, ping_milliseconds(first)))
 
     rows = yield from movement_series(report, "bursts %s" % label, BAD_SERIES_DASHES, key, movement, running)
     report_series(report, "bursts_%s" % label, rows)
@@ -1147,8 +1148,7 @@ def refused_dash(report):
     """One dash the server refuses. Returns how far the client's character got (cm) and when it was back (ms after the press)."""
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
-                          20.0, "stamina to refill and the cooldown to end")
+    yield from wait_until_dash_is_ready(mine, on_server)
     # The server will answer the next activation request from any client with "failed".
     unreal.SystemLibrary.execute_console_command(server_world(), "AbilitySystem.DenyClientActivations 1")
 
@@ -1182,7 +1182,7 @@ def refused_series(report, name, count):
     rows = []
     for _ in range(count):
         rows.append((yield from refused_dash(report)))
-    report.check("%s refusal: the server never moves the character" % name, all(row["server_moved"] < 5.0 for row in rows))
+    report.check("%s refusal: the server never moves the character" % name, all(row["server_moved"] < SAME_PLACE_CM for row in rows))
     report.check("%s refusal: the client always starts the dash and always comes back" % name,
                  all(row["farthest"] > REFUSED_DASH_LEAST_DISTANCE and row["back_after"] is not None for row in rows),
                  "farthest: %s" % [round(row["farthest"]) for row in rows])
@@ -1204,9 +1204,7 @@ def scenario_refusal(report):
     yield from refused_series(report, "clean", REFUSED_DASHES)
 
     # Lag only: with loss on top, a refusal could not be told apart from a lost activation.
-    set_bad_network(first, BAD_LAG_MILLISECONDS, 0)
-    yield from wait_seconds(4.0)
-    report.info("first client: %d ms of lag each way, measured ping %.0f ms" % (BAD_LAG_MILLISECONDS, ping_milliseconds(first)))
+    yield from make_network_bad(report, first)
     yield from refused_series(report, "lagging", REFUSED_DASHES)
 
 
@@ -1222,14 +1220,13 @@ def scenario_replay(report):
     yield from start_play(report)
     first = client_worlds()[0]
     # Lag only: it keeps many unanswered moves to replay, and without loss there are no real errors.
-    set_bad_network(first, BAD_LAG_MILLISECONDS, 0)
-    yield from wait_seconds(4.0)
+    yield from make_network_bad(report, first)
     unreal.SystemLibrary.execute_console_command(server_world(), "p.NetForceClientAdjustmentPercent 1")
     rows = yield from movement_series(report, "replay dash", REPLAYED_DASHES, "Q", "RootMotion", running=True)
     unreal.SystemLibrary.execute_console_command(server_world(), "p.NetForceClientAdjustmentPercent 0")
     report_series(report, "replay_dash", rows)
     report.check("replay: corrections did arrive during every dash", all(row["in_window"] > 5 for row in rows))
-    report.check("replay: a correction without an error does not move the character", all(row["largest_jump"] < 5.0 for row in rows),
+    report.check("replay: a correction without an error does not move the character", all(row["largest_jump"] < SAME_PLACE_CM for row in rows),
                  "largest jumps: %s cm" % [round(row["largest_jump"]) for row in rows])
 
 
@@ -1251,8 +1248,7 @@ OUTAGES = [(0.3, 1.0), (0.7, 1.0), (1.3, 1.0), (0.7, 0.5), (1.3, 0.5)]
 def outage_dash(outage):
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
-                          25.0, "stamina to refill and the cooldown to end")
+    yield from wait_until_dash_is_ready(mine, on_server)
     corrections_before = len(corrections())
     lines_before = len(measurement_lines("Activation"))
     yield from let_frames_settle()
@@ -1285,14 +1281,12 @@ def two_dashes_in_one_outage(report):
     """The second press replaces a request the server has not heard of; the client must not go on paying for the first."""
     first = client_worlds()[0]
     mine, on_server, on_second = yield from lane_setup()
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
-                          25.0, "stamina to refill and the cooldown to end")
+    yield from wait_until_dash_is_ready(mine, on_server)
     unreal.SystemLibrary.execute_console_command(first, "net pktlossburst=2800")
     yield from hold(first, "Q", 0.1)
     yield from wait_until(lambda: not has_tag(mine, "Cooldown.Dash"), 5.0, "the client's cooldown to end")
     yield from hold(first, "Q", 0.1)
-    yield from wait_until(lambda: attribute_value(on_server, "Stamina") >= 99.0 and not has_tag(mine, "Cooldown.Dash"),
-                          25.0, "stamina to refill and the cooldown to end")
+    yield from wait_until_dash_is_ready(mine, on_server)
     yield from wait_seconds(2.0)
     stamina = [attribute_value(character, "Stamina") for character in (mine, on_server)]
     report.check("outage with two dashes: the client pays for neither twice", stamina == [100.0, 100.0], "client, server: %s" % stamina)
@@ -1302,8 +1296,7 @@ def scenario_outage(report):
     if MODE != "after":
         raise ValueError("only the dash of the after mode catches up: RunPieTest.bat outage after")
     yield from start_play(report)
-    set_bad_network(client_worlds()[0], BAD_LAG_MILLISECONDS, 0)
-    yield from wait_seconds(4.0)
+    yield from make_network_bad(report, client_worlds()[0])
     for outage, limit in OUTAGES:
         name = "outage %.1f s, limit %.1f s" % (outage, limit)
         unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime %.2f" % limit)
@@ -1319,7 +1312,7 @@ def scenario_outage(report):
         report.info("%s: first dash, client/server cm every 0.1 s: %s" % (name, " ".join(rows[0]["trace"])))
         report.check("%s: at most one correction moves the character" % name, all(row["moving"] <= 1 for row in rows))
         report.check("%s: the player sees at most one step" % name, all(len(row["steps"]) <= 1 for row in rows))
-        report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < 5.0 for row in rows))
+        report.check("%s: owner and server agree afterwards" % name, all(row["end_error"] < SAME_PLACE_CM for row in rows))
         report.check("%s: the way that counts is right" % name, all(abs(row["way"] - expected) < 60.0 for row in rows),
                      "expected about %.0f cm" % expected)
     unreal.SystemLibrary.execute_console_command(server_world(), "netdemo.MaxAbilityCatchUpTime -1")
