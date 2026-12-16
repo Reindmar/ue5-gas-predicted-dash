@@ -144,6 +144,8 @@ bool UNetDemoAbilitySystemComponent::CallRemoteFunction(UFunction* Function, voi
 	if (bActivationTravelsInMoves
 		&& Function->GetFName() == GET_FUNCTION_NAME_CHECKED(UNetDemoAbilitySystemComponent, ServerTryActivateAbilityWithEventData))
 	{
+		// Only this one: an ability that the activation starts in its turn asks the server for itself.
+		bActivationTravelsInMoves = false;
 		return true;
 	}
 
