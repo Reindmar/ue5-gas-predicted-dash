@@ -53,6 +53,7 @@ void ANetDemoHUD::DrawHUD()
 
 	DrawHeader(HudCanvas);
 	DrawCorrections(HudCanvas);
+	DrawConnectionLost(HudCanvas);
 	DrawTally(HudCanvas);
 	DrawOwnCharacter(HudCanvas);
 }
@@ -123,6 +124,24 @@ void ANetDemoHUD::DrawCorrections(FNetDemoHudCanvas& HudCanvas) const
 		Position.Y += HudCanvas.DrawCaption({ { { Text }, Font } }, { Position, FVector2D::ZeroVector }, SecondsLeft / ShownSeconds).Y;
 		Position.Y += HudCanvas.Scaled(4.f);
 		++NumShown;
+	}
+}
+
+void ANetDemoHUD::DrawConnectionLost(FNetDemoHudCanvas& HudCanvas) const
+{
+	constexpr double NoticeableSeconds = 0.2;
+
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	const UNetConnection* Connection = PlayerController ? PlayerController->GetNetConnection() : nullptr;
+	const double SilentSeconds = Connection && Connection->LastReceiveRealtime > 0.0
+		? FPlatformTime::Seconds() - Connection->LastReceiveRealtime
+		: 0.0;
+	if (SilentSeconds > NoticeableSeconds)
+	{
+		// Above the character's head, which stands in the middle of the screen.
+		const FNetDemoHudSpan Text{ FString::Printf(TEXT("CONNECTION LOST  %.1f s"), SilentSeconds), NetDemoHudColors::Bad };
+		HudCanvas.DrawCaption({ { { Text }, HudCanvas.MakeFont(HugeFont, true) } },
+			{ FVector2D(HudCanvas.GetWidth() * 0.5, HudCanvas.GetHeight() * 0.2), FVector2D(0.5, 0.0) });
 	}
 }
 

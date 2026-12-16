@@ -30,6 +30,9 @@ private:
 	/** The corrections of the last moment, newest first, in one place of the screen. */
 	void DrawCorrections(FNetDemoHudCanvas& HudCanvas) const;
 
+	/** A warning with a running counter while nothing arrives from the server. */
+	void DrawConnectionLost(FNetDemoHudCanvas& HudCanvas) const;
+
 	/** How many dashes of each mode the server has pulled back since the session began. */
 	void DrawTally(FNetDemoHudCanvas& HudCanvas) const;
 
