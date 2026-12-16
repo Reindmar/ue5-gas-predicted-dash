@@ -23,7 +23,7 @@ namespace
 	TAutoConsoleVariable<bool> CVarHudForVideo(
 		TEXT("netdemo.HudForVideo"),
 		false,
-		TEXT("Shows only the story of the dash, in larger text, for a video that is made smaller afterwards."));
+		TEXT("Shows only what happens to the dash right now, in larger text, for a video that is made smaller afterwards."));
 
 	constexpr float VideoTextScale = 1.6f;
 
@@ -70,9 +70,9 @@ void ANetDemoHUD::DrawHUD()
 	DrawHeader(HudCanvas);
 	DrawCorrections(HudCanvas);
 	DrawConnectionLost(HudCanvas);
-	DrawTally(HudCanvas);
 	if (!bForVideo)
 	{
+		DrawTally(HudCanvas);
 		DrawKeys(HudCanvas);
 		DrawTimeline(HudCanvas);
 		DrawOwnCharacter(HudCanvas);
